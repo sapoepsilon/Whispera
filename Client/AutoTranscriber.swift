@@ -3,6 +3,7 @@
 
 import Foundation
 import WhisperaDictation
+import WhisperaOpenAI
 
 /// Bounded `GET /transcription/servers`.
 ///
@@ -42,6 +43,9 @@ func discoverServers(
 enum AutoDiscoveryOutcome: Equatable {
 	case unavailable(reason: String)
 	case servers([DictationServer])
+	/// The configured address is an OpenAI-compatible engine rather than a
+	/// Whispera backend, at its `/v1` base, with the model to stream with.
+	case openAICompatible(baseURL: URL, model: String)
 }
 
 /// What `auto` decided, and — for a remote pick — which server and how good its
@@ -49,6 +53,7 @@ enum AutoDiscoveryOutcome: Equatable {
 enum AutoEngineResolution: Equatable {
 	case local(reason: String)
 	case server(id: String, label: String, granularity: StreamingGranularity)
+	case direct(baseURL: URL, model: String)
 
 	/// One line naming the choice and why. Logged, and shown once as the
 	/// streaming HUD's status text — see `AutoTranscriber.apply(_:)`.
@@ -58,6 +63,8 @@ enum AutoEngineResolution: Equatable {
 			return "auto: local WhisperKit (\(reason))"
 		case .server(_, let label, let granularity):
 			return "auto: server \(label) (\(granularity.rawValue))"
+		case .direct(let baseURL, let model):
+			return "auto: direct \(baseURL.host ?? baseURL.absoluteString) (\(model))"
 		}
 	}
 }
@@ -114,11 +121,14 @@ enum AutoEnginePolicy {
 		guard serverURLConfigured else {
 			return .local(reason: "no transcription server configured")
 		}
-		guard case .servers(let servers) = discovery else {
-			if case .unavailable(let reason) = discovery {
-				return .local(reason: reason)
-			}
-			return .local(reason: "backend unreachable")
+		let servers: [DictationServer]
+		switch discovery {
+		case .unavailable(let reason):
+			return .local(reason: reason)
+		case .openAICompatible(let baseURL, let model):
+			return .direct(baseURL: baseURL, model: model)
+		case .servers(let listed):
+			servers = listed
 		}
 
 		let usable = servers.filter { $0.isOnline && $0.supportsRealtime }
@@ -188,9 +198,21 @@ final class AutoTranscriber: SpeechTranscribing {
 		var value = ""
 	}
 
+	/// Same reason as `ServerIdBox`: the direct conformer's providers are built
+	/// in `init` and read whatever the latest resolution found.
+	private final class DirectTargetBox: @unchecked Sendable {
+		var baseURL: URL?
+		var model = ""
+	}
+
 	private let local: SpeechTranscribing
 	private let remote: StreamingTranscriber
+	/// For an address that turned out to be an OpenAI-compatible engine rather
+	/// than a Whispera backend: the same socket `realtimeDirect` uses, aimed at
+	/// the normalised `/v1` base the probe confirmed.
+	private let remoteDirect: StreamingTranscriber
 	private let serverIdBox: ServerIdBox
+	private let directTargetBox: DirectTargetBox
 	private let baseURLProvider: () -> URL?
 	private let pinnedServerIdProvider: () -> String
 	private let credentials: DictationCredentialProvider
@@ -223,6 +245,12 @@ final class AutoTranscriber: SpeechTranscribing {
 		self.remote = StreamingTranscriber(
 			baseURLProvider: baseURLProvider,
 			serverIdProvider: { serverIdBox.value })
+		let directTargetBox = DirectTargetBox()
+		self.directTargetBox = directTargetBox
+		self.remoteDirect = StreamingTranscriber(
+			baseURLProvider: { directTargetBox.baseURL },
+			directProvider: { true },
+			modelProvider: { directTargetBox.model })
 		self.delegate = local
 	}
 
@@ -301,8 +329,14 @@ final class AutoTranscriber: SpeechTranscribing {
 			return "Currently on-device (WhisperKit) — \(reason)."
 		case .server(_, let label, let granularity):
 			return "Currently streaming through \(label) (\(granularity.rawValue))."
+		case .direct(let baseURL, let model):
+			return "Currently streaming straight to \(baseURL.host ?? baseURL.absoluteString) (\(model))."
 		}
 	}
+
+	/// Drops the cached resolution, for Settings after the server address was
+	/// re-checked: the caption should describe the address just probed.
+	func invalidateResolution() { lastResolution = nil }
 
 	private func resolve() async -> AutoEngineResolution {
 		if let lastResolution, Date().timeIntervalSince(lastResolution.at) < Self.cacheTTL {
@@ -335,10 +369,16 @@ final class AutoTranscriber: SpeechTranscribing {
 				discovery: .unavailable(reason: "no transcription server configured"))
 		}
 		do {
-			let servers = try await discoverServers(
-				baseURL: baseURL, credentials: credentials, session: session, timeout: timeout)
+			let openAIBase = ServerURLNormalizer.normalize(baseURL.absoluteString)
+			let kind = try await TranscriptionServerProbe.probe(
+				baseURL: baseURL,
+				credentials: credentials,
+				apiKeyProvider: TranscriptionServerProbe.speechKeyProvider(for: openAIBase),
+				session: session,
+				timeout: timeout)
 			return AutoEnginePolicy.resolve(
-				serverURLConfigured: true, pinnedServerId: pinnedServerId, discovery: .servers(servers))
+				serverURLConfigured: true, pinnedServerId: pinnedServerId,
+				discovery: discoveryOutcome(for: kind))
 		} catch {
 			AppLogger.shared.transcriber.debug(
 				"auto: discovery failed, falling back to local: \(error)")
@@ -349,6 +389,20 @@ final class AutoTranscriber: SpeechTranscribing {
 		}
 	}
 
+	static func discoveryOutcome(
+		for kind: TranscriptionServerKind,
+		preferredModel: String = WhisperaSettings.speechServer.model
+	) -> AutoDiscoveryOutcome {
+		switch kind {
+		case .whisperaBackend(let servers):
+			return .servers(servers)
+		case .openAICompatible(let baseURL, let models):
+			guard let model = TranscriptionServerProbe.preferredModel(from: models, preferred: preferredModel)
+			else { return .unavailable(reason: "the server lists no transcription models") }
+			return .openAICompatible(baseURL: baseURL, model: model)
+		}
+	}
+
 	private func apply(_ resolution: AutoEngineResolution) {
 		switch resolution {
 		case .local:
@@ -356,6 +410,10 @@ final class AutoTranscriber: SpeechTranscribing {
 		case .server(let id, _, _):
 			serverIdBox.value = id
 			delegate = remote
+		case .direct(let baseURL, let model):
+			directTargetBox.baseURL = baseURL
+			directTargetBox.model = model
+			delegate = remoteDirect
 		}
 		delegate.onLiveAudioSamples = onLiveAudioSamples
 		// Set once, here, at the top of resolution — not on every event. The

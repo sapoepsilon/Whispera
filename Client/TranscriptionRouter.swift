@@ -127,7 +127,11 @@ extension WhisperaSettings {
 		set { UserDefaults.standard.set(newValue, forKey: transcriptionBackendURLKey) }
 	}
 
-	static var transcriptionBackendURL: URL? { url(from: transcriptionBackendURLString) }
+	/// Scheme defaulted, path left alone: `192.168.0.10:8000` used to parse as a
+	/// URL with no host, so nothing it was used for ever reached the network.
+	static var transcriptionBackendURL: URL? {
+		TranscriptionServerProbe.backendBaseURL(from: transcriptionBackendURLString)
+	}
 
 	/// Base URL of a directly-addressed OpenAI-compatible engine (the
 	/// `realtimeDirect` mode), ending in /v1. Its own key rather than sharing the
@@ -170,8 +174,8 @@ extension WhisperaSettings {
 	/// The string form loses which side it came from, and the two sides parse
 	/// differently: a direct engine's base has to go through
 	/// `ServerURLNormalizer` so `10.0.0.57:8000` becomes
-	/// `http://10.0.0.57:8000/v1`, while the backend proxy must be left
-	/// exactly as typed. Parsing the merged string with the raw `url(from:)`
+	/// `http://10.0.0.57:8000/v1`, while the backend proxy only gets a default
+	/// scheme and keeps its path. Parsing the merged string with a raw `URL(string:)`
 	/// gave the direct engine a base with no `/v1`, so the realtime socket
 	/// opened `GET /realtime` and speaches answered 403 — the settings field
 	/// showed a normalised URL that nothing streaming ever used.
@@ -191,12 +195,7 @@ extension WhisperaSettings {
 	) -> URL? {
 		engine == .realtimeDirect
 			? ServerURLNormalizer.normalize(directURLString)
-			: url(from: backendURLString)
-	}
-
-	private static func url(from string: String) -> URL? {
-		let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
-		return trimmed.isEmpty ? nil : URL(string: trimmed)
+			: TranscriptionServerProbe.backendBaseURL(from: backendURLString)
 	}
 
 	/// Which engine on that backend to stream through. Empty means "let the

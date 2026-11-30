@@ -56,6 +56,9 @@ struct ServersSettingsView: View {
 	@State private var discoveredServers: [DictationServer] = []
 	@State private var isFetchingServers = false
 	@State private var serverFetchError: String?
+	/// Set when the address is an OpenAI-compatible engine rather than a
+	/// Whispera backend: reachable, but with no server list to show.
+	@State private var openAIServerNote: String?
 
 	// Automatic engine: what it currently resolves to, refreshed whenever the
 	// picker lands on it.
@@ -260,6 +263,19 @@ struct ServersSettingsView: View {
 
 			serverList
 
+			if let openAIServerNote {
+				HStack(spacing: 6) {
+					Image(systemName: "checkmark.circle.fill")
+						.foregroundColor(.green)
+						.font(.caption)
+					Text(openAIServerNote)
+						.font(.caption)
+						.foregroundColor(.secondary)
+				}
+				.accessibilityIdentifier("transcriptionServerOpenAINote")
+				.transition(.opacity)
+			}
+
 			if let serverFetchError {
 				HStack(spacing: 6) {
 					Image(systemName: "exclamationmark.triangle.fill")
@@ -280,6 +296,7 @@ struct ServersSettingsView: View {
 		// URL it was about (WHI-86).
 		.onChange(of: backendURL) { _, _ in
 			serverFetchError = nil
+			openAIServerNote = nil
 			discoveredServers = []
 		}
 		// One task keyed on engine + URL. The sleep is cancelled by the next
@@ -405,6 +422,42 @@ struct ServersSettingsView: View {
 		}
 	}
 
+	/// How a probe result reads in the row. `whisperaStreaming` speaks the
+	/// backend's protocol only, so an OpenAI-compatible engine is reachable but
+	/// would not work there, and the row says which engine would use it.
+	static func presentation(of kind: TranscriptionServerKind, for engine: TranscriptionEngine)
+		-> (servers: [DictationServer], note: String?, error: String?)
+	{
+		switch kind {
+		case .whisperaBackend(let servers):
+			return (servers, nil, nil)
+		case .openAICompatible(let baseURL, let models):
+			let host = baseURL.host ?? baseURL.absoluteString
+			guard engine == .auto else {
+				return (
+					[], nil,
+					"\(host) is an OpenAI-compatible speech server, not a Whispera backend. Choose Automatic or OpenAI-Realtime server (direct) to use it."
+				)
+			}
+			let count = models.count == 1 ? "1 speech model" : "\(models.count) speech models"
+			return (
+				[],
+				"OpenAI-compatible speech server at \(baseURL.absoluteString) (\(count)). Automatic streams to it directly.",
+				nil
+			)
+		}
+	}
+
+	static func fetchErrorMessage(for error: Error) -> String {
+		if let probeError = error as? TranscriptionServerProbeError,
+			case .notATranscriptionServer = probeError
+		{
+			return
+				"Server answered, but not as a Whispera backend or an OpenAI-compatible speech server — check the URL."
+		}
+		return "Server unreachable — check the URL."
+	}
+
 	/// `explicit` is the Refresh button, and it is the only caller that probes an
 	/// address the automatic path would leave alone — pressing Refresh on a URL
 	/// that cannot be reached should say so, which is exactly the case the
@@ -414,26 +467,40 @@ struct ServersSettingsView: View {
 		guard explicit || WhisperaSettings.transcriptionBackendURL != nil else { return }
 		isFetchingServers = true
 		serverFetchError = nil
+		openAIServerNote = nil
+		let engine = selectedEngine
 		Task { @MainActor in
 			do {
 				guard let baseURL = WhisperaSettings.transcriptionBackendURL else {
 					throw StreamingTranscriberError.invalidServerURL
 				}
+				LocalNetworkPrimer.shared.prime(for: baseURL)
 				// The same credential the dictation socket uses; an empty token is
 				// fine against a self-hosted backend that requires none.
-				discoveredServers = try await discoverServers(
+				let kind = try await TranscriptionServerProbe.probe(
 					baseURL: baseURL,
 					credentials: BackendCredentials.shared,
+					apiKeyProvider: TranscriptionServerProbe.speechKeyProvider(
+						for: ServerURLNormalizer.normalize(baseURL.absoluteString)),
 					session: .shared,
 					timeout: 5)
-				serverFetchError = nil
+				let presentation = Self.presentation(of: kind, for: engine)
+				discoveredServers = presentation.servers
+				openAIServerNote = presentation.note
+				serverFetchError = presentation.error
 			} catch {
 				AppLogger.shared.general.error(
-					"Failed to list transcription servers: \(error.localizedDescription)")
+					"Failed to reach the transcription server: \(error.localizedDescription)")
 				discoveredServers = []
-				serverFetchError = "Server unreachable — check the URL."
+				serverFetchError = Self.fetchErrorMessage(for: error)
 			}
 			isFetchingServers = false
+			if engine == .auto {
+				AutoTranscriber.shared.invalidateResolution()
+				isResolvingAutoEngine = true
+				autoResolutionCaption = await AutoTranscriber.shared.resolutionCaption()
+				isResolvingAutoEngine = false
+			}
 		}
 	}
 }
