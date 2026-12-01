@@ -74,10 +74,13 @@ enum RecordingWindowPolicy {
 		state != .idle
 	}
 
+	/// The user can turn the live words window off in Settings (`showLiveTranscriptionWindow`).
+	static let liveTranscriptionWindowDefaultsKey = "showLiveTranscriptionWindow"
+
 	static func shouldShowLiveTranscriptionWindow(
-		mode: RecordingMode, transcriberWantsWindow: Bool
+		mode: RecordingMode, transcriberWantsWindow: Bool, userEnabled: Bool = true
 	) -> Bool {
-		mode == .liveTranscription && transcriberWantsWindow
+		userEnabled && mode == .liveTranscription && transcriberWantsWindow
 	}
 }
 

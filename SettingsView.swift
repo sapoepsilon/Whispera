@@ -175,6 +175,7 @@ struct SettingsView: View {
 	@AppStorage("useStreamingTranscription") private var useStreamingTranscription = true
 	@AppStorage("shortcutHapticFeedback") private var shortcutHapticFeedback = false
 	@AppStorage("enableRecordingGlow") private var enableRecordingGlow = true
+	@AppStorage(RecordingWindowPolicy.liveTranscriptionWindowDefaultsKey) private var showLiveTranscriptionWindow = true
 	@AppStorage(RecordingGlowColor.key) private var recordingGlowColorHex = RecordingGlowColor
 		.defaultHex
 	@AppStorage("materialStyle") private var materialStyleRaw = MaterialStyle.default.rawValue
@@ -575,6 +576,14 @@ struct SettingsView: View {
 					}
 
 					RecordingOverlaySettingRows()
+
+					SettingRow(
+						"Live Transcription Window",
+						description: "Show the live words while dictating in live mode"
+					) {
+						Toggle("Live Transcription Window", isOn: $showLiveTranscriptionWindow)
+							.labelsHidden()
+					}
 
 					SettingRow(
 						"Recording Glow",

@@ -33,6 +33,12 @@ struct RecordingWindowPolicyTests {
 			!RecordingWindowPolicy.shouldShowLiveTranscriptionWindow(
 				mode: .liveTranscription, transcriberWantsWindow: false))
 	}
+
+	@Test func turningTheLiveWindowOffInSettingsHidesIt() {
+		#expect(
+			!RecordingWindowPolicy.shouldShowLiveTranscriptionWindow(
+				mode: .liveTranscription, transcriberWantsWindow: true, userEnabled: false))
+	}
 }
 
 struct InitialDefaultsTests {

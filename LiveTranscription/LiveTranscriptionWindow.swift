@@ -31,6 +31,8 @@ class LiveTranscriptionWindow: NSWindow {
 	// its trailing ticker caps at this many — not the whole transcript, or the
 	// frame would race to the ceiling while the visible text stays short.
 	@AppStorage("liveTranscriptionMaxWords") private var maxWordsToShow = 5
+	@AppStorage(RecordingWindowPolicy.liveTranscriptionWindowDefaultsKey) private var showLiveTranscriptionWindow =
+		true
 
 	init(audioManager: AudioManager) {
 		self.audioManager = audioManager
@@ -103,7 +105,8 @@ class LiveTranscriptionWindow: NSWindow {
 		return RecordingWindowPolicy.shouldShowLiveTranscriptionWindow(
 			mode: audioManager.currentRecordingMode,
 			transcriberWantsWindow: isSessionActive
-				&& live.shouldShowLiveTranscriptionWindow && hasContent
+				&& live.shouldShowLiveTranscriptionWindow && hasContent,
+			userEnabled: showLiveTranscriptionWindow
 		)
 	}
 
