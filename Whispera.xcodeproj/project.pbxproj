@@ -73,7 +73,6 @@
 		D6BENCH012F0000000000001 /* BenchmarkResult.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6BENCH022F0000000000001 /* BenchmarkResult.swift */; };
 		D6BENCH012F0000000000002 /* BenchmarkRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6BENCH022F0000000000002 /* BenchmarkRunner.swift */; };
 		D6BENCH012F0000000000003 /* BenchmarkView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6BENCH022F0000000000003 /* BenchmarkView.swift */; };
-		D6C81FC92E0001AB00D32F2A /* ContextProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6C81FC82E0001AB00D32F2A /* ContextProvider.swift */; };
 		D6D486252EA482B200C1D5FA /* AudioMeterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6D486242EA482B200C1D5FA /* AudioMeterView.swift */; };
 		D6DEVPK012F0000000000001 /* DevicePickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6DEVPK022F0000000000001 /* DevicePickerView.swift */; };
 		D6D4862F2EA49C0500C1D5FA /* WhisperKit in Frameworks */ = {isa = PBXBuildFile; productRef = D6D4862E2EA49C0500C1D5FA /* WhisperKit */; };
@@ -216,7 +215,6 @@
 		D6BENCH022F0000000000001 /* BenchmarkResult.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BenchmarkResult.swift; sourceTree = "<group>"; };
 		D6BENCH022F0000000000002 /* BenchmarkRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BenchmarkRunner.swift; sourceTree = "<group>"; };
 		D6BENCH022F0000000000003 /* BenchmarkView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BenchmarkView.swift; sourceTree = "<group>"; };
-		D6C81FC82E0001AB00D32F2A /* ContextProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContextProvider.swift; sourceTree = "<group>"; };
 		D6D486242EA482B200C1D5FA /* AudioMeterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioMeterView.swift; sourceTree = "<group>"; };
 		D6PILLSTY02F000000000001 /* PillStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PillStyle.swift; sourceTree = "<group>"; };
 		D6PILLANCR02F00000000001 /* PillAnchor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PillAnchor.swift; sourceTree = "<group>"; };
@@ -346,7 +344,6 @@
 				D698B9002E18EC4A008FE0CF /* AppVersion.swift */,
 				D63A30E62E2EBF1E00BA20B7 /* AccessibilityHelper.swift */,
 				D6SOFTUPD2ED700000000004 /* SoftwareUpdater.swift */,
-				D6C81FC82E0001AB00D32F2A /* ContextProvider.swift */,
 				2A2A2A2A2A2A2A2A2A2A2A2F /* GlobalShortcutManager.swift */,
 				D63850BE2E17907D000FD465 /* WhisperaTests */,
 				D63850C12E17907D000FD465 /* WhisperaUITests */,
@@ -795,7 +792,6 @@
 				D66E6D6D2E185BBC00F55A5B /* SettingsRowView.swift in Sources */,
 				D63900E72E3F1550005B5623 /* TranscriptionQueueView.swift in Sources */,
 				D66E6D652E185B0400F55A5B /* OnboardingProgressView.swift in Sources */,
-				D6C81FC92E0001AB00D32F2A /* ContextProvider.swift in Sources */,
 				1A1A1A1A1A1A1A1A1A1A1A1F /* GlobalShortcutManager.swift in Sources */,
 				D66E6D5F2E185A5700F55A5B /* PermissionsStepView.swift in Sources */,
 				1A1A1A1A1A1A1A1A1A1A1A21 /* WhisperKitTranscriber.swift in Sources */,

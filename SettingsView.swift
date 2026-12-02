@@ -831,6 +831,8 @@ struct SettingsView: View {
 
 				TextProcessingSettingsSection()
 
+				ContextAwarenessSettingsSection()
+
 				SettingsSection("Performance") {
 					ComputeUnitSettingsView(whisperKit: whisperKit)
 				}

@@ -287,6 +287,9 @@ final class AudioManager: NSObject {
 		SystemOutputMuter.shared.recoverFromUncleanExit()
 		whisperKitTranscriber.startInitialization()
 		whisperKitTranscriber.onLiveAudioSamples = liveAudioSampleHandler()
+		DictationContextStore.shared.onPromptWordsChanged = { [weak self] words in
+			self?.whisperKitTranscriber.setContextPromptWords(words)
+		}
 		captureBuffer.onLimitReached = { [weak self] in
 			Task { @MainActor in
 				_ = self?.handleCaptureInterruption(.captureLimitReached)
@@ -712,6 +715,7 @@ extension AudioManager {
 			AppLogger.shared.audioManager.error("Releasing session \(abandoned.id) whose capture never finished")
 			releaseModel(for: abandoned.id)
 		}
+		DictationContextStore.shared.begin(sessionID: session.id)
 		if mode != .liveTranscription {
 			holdModel(for: session.id)
 		}
@@ -1421,7 +1425,7 @@ extension AudioManager {
 		playFeedbackSound(start: false)
 
 		activeCapturePath = nil
-		ledger.dropCapture()
+		let liveSessionID = ledger.dropCapture()?.id
 		let engine = sessionTranscriber ?? transcriber
 		sessionTranscriber = nil
 		deviceManager.endRecordingSession()
@@ -1432,12 +1436,13 @@ extension AudioManager {
 		// The on-device engine typed its words as they were confirmed; a remote
 		// engine pastes its finished transcript once, here. See WHI-58.
 		guard engine === whisperKitTranscriber else {
-			finishRemoteLiveDictation(engine)
+			finishRemoteLiveDictation(engine, sessionID: liveSessionID)
 			return
 		}
 		let finishing = whisperKitTranscriber.stopLiveStream()
 		// The words said after the newest live pass are decoded before the session is complete
 		Task { @MainActor [weak self] in
+			defer { DictationContextStore.shared.end(sessionID: liveSessionID) }
 			guard await finishing.value, let self else { return }
 			let session = self.whisperKitTranscriber.takeLastLiveSession()
 			if session.text.isEmpty, VoiceActivitySettings(defaults: .standard).enabled {
@@ -1455,9 +1460,10 @@ extension AudioManager {
 	/// The remote stream is not final until it actually closes (a network round
 	/// trip), so the paste waits for that, then goes through the same recipe
 	/// processor and secure-input rules as a text-mode dictation.
-	private func finishRemoteLiveDictation(_ engine: SpeechTranscribing) {
+	private func finishRemoteLiveDictation(_ engine: SpeechTranscribing, sessionID: Int?) {
 		isTranscribing = true
 		Task { @MainActor [weak self] in
+			defer { DictationContextStore.shared.end(sessionID: sessionID) }
 			let draft = await engine.stopStreaming()
 			// The two-pass finalizer, when the engine retained audio for one. It
 			// answers nil with no real suspension on the instant path, so a
@@ -1552,6 +1558,7 @@ extension AudioManager {
 
 	fileprivate func finishTranscription(_ id: Int) {
 		ledger.completeTranscription(id)
+		DictationContextStore.shared.end(sessionID: id)
 		transcriptionTasks[id] = nil
 		releaseModel(for: id)
 		syncTranscribingState()
