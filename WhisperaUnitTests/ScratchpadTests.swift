@@ -161,9 +161,11 @@ struct ScratchpadShortcutTests {
 		return defaults
 	}
 
-	@Test func defaultsToOptionSAndCanBeTurnedOff() {
+	@Test func unsetByDefaultAndRecordable() {
 		let settings = ScratchpadShortcutSettings(defaults: makeDefaults())
-		#expect(settings.shortcut == "⌥S")
+		#expect(settings.shortcut.isEmpty)
+		#expect(!settings.isEnabled)
+		settings.shortcut = "⌃⌥N"
 		#expect(settings.isEnabled)
 		settings.shortcut = ""
 		#expect(!settings.isEnabled)

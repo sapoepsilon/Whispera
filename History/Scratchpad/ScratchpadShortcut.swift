@@ -1,10 +1,11 @@
 import AppKit
 import SwiftUI
 
-/// The scratchpad hotkey. An empty stored string means the user turned it off.
+/// The scratchpad hotkey. Unset by default: any Option-letter default would take a character
+/// some keyboard layouts type with it (⌥S is ß), so the user records one when they want it.
 struct ScratchpadShortcutSettings {
 	static let key = "scratchpadShortcut"
-	static let defaultShortcut = "⌥S"
+	static let defaultShortcut = ""
 
 	let defaults: UserDefaults
 
@@ -152,7 +153,7 @@ struct ScratchpadShortcutRecorder: View {
 				Text(
 					isRecording
 						? String(localized: "Press keys...")
-						: (shortcut.isEmpty ? String(localized: "Off") : shortcut)
+						: (shortcut.isEmpty ? String(localized: "Not Set") : shortcut)
 				)
 				.font(.system(.body, design: .monospaced))
 				.frame(minWidth: 80)
@@ -170,14 +171,6 @@ struct ScratchpadShortcutRecorder: View {
 				.buttonStyle(.borderless)
 				.help(String(localized: "Turn off the scratchpad shortcut"))
 				.accessibilityIdentifier("scratchpadShortcutClear")
-			} else {
-				Button {
-					shortcut = ScratchpadShortcutSettings.defaultShortcut
-				} label: {
-					Image(systemName: "arrow.uturn.backward")
-				}
-				.buttonStyle(.borderless)
-				.help(String(localized: "Reset to ⌥S"))
 			}
 		}
 		.onDisappear(perform: stopRecording)

@@ -7,6 +7,7 @@ struct MenuBarView: View {
 	@Bindable var audioManager: AudioManager
 	var whisperKit = WhisperKitTranscriber.shared
 	@AppStorage(ShortcutDefaults.dictationKey) private var shortcutKey = ShortcutDefaults.dictation
+	@AppStorage(ScratchpadShortcutSettings.key) private var scratchpadShortcut = ScratchpadShortcutSettings.defaultShortcut
 	@AppStorage("selectedLanguage") private var selectedLanguage = Constants.defaultLanguageName
 	@AppStorage("materialStyle") private var materialStyleRaw = MaterialStyle.default.rawValue
 
@@ -217,7 +218,10 @@ struct MenuBarView: View {
 						.frame(maxWidth: .infinity)
 				}
 				.buttonStyle(SecondaryButtonStyle())
-				.help("Quick voice notes")
+				.help(
+					scratchpadShortcut.isEmpty
+						? String(localized: "Quick voice notes")
+						: String(localized: "Quick voice notes (\(scratchpadShortcut))"))
 				.contextMenu {
 					Button("New Note from Last Dictation") {
 						if !ScratchpadWindowController.shared.newNoteFromLastDictation() {
