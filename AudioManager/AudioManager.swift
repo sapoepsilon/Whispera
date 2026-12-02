@@ -1738,14 +1738,19 @@ extension AudioManager {
 	/// Runs the transcription through the dictation processor (recipe matching +
 	/// execution) when in text mode. Returns nil to paste nothing. Never runs on
 	/// a dictation into a secure input field, which stays out of every LLM. WHI-41.
+	/// Voice snippets expand last, after any recipe, so the LLM never rewrites them.
 	fileprivate func applyDictationProcessor(
 		_ transcription: String, mode: RecordingMode, secureInput: Bool, cleanUp: Bool,
 		context: DictationAppContext?
 	) async -> DictationResult? {
-		guard mode == .text, !secureInput, let processor = dictationProcessor else {
+		guard mode == .text, !secureInput else {
 			return DictationResult(text: transcription, history: nil)
 		}
-		return await processor(transcription, cleanUp, context)
+		var result: DictationResult? = DictationResult(text: transcription, history: nil)
+		if let processor = dictationProcessor {
+			result = await processor(transcription, cleanUp, context)
+		}
+		return result.map { VoiceSnippetStage.apply(to: $0) }
 	}
 }
 

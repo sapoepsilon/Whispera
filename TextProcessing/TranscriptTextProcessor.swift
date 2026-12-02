@@ -31,6 +31,7 @@ struct TextProcessingConfiguration: Equatable {
 	static let defaultWordCorrectionThreshold = 0.18
 
 	var customWords: [String] = []
+	var replacementPairs: [ReplacementPair] = []
 	var wordCorrectionThreshold: Double = defaultWordCorrectionThreshold
 	var fillerWordRemovalEnabled = true
 	var customFillerWords: [String] = []
@@ -52,6 +53,13 @@ struct TranscriptTextProcessor {
 	}
 
 	func process(_ text: String, language: OutputLanguageEvidence) -> String {
+		processReportingUsage(text, language: language).text
+	}
+
+	/// Also reports which dictionary entries the text used, keyed by `DictionaryEntryKey`.
+	func processReportingUsage(
+		_ text: String, language: OutputLanguageEvidence
+	) -> (text: String, usage: [String: Int]) {
 		var result = Self.removeNonSpeechMarkers(text)
 		if configuration.fillerWordRemovalEnabled {
 			result = Self.removeFillerWords(
@@ -64,10 +72,17 @@ struct TranscriptTextProcessor {
 				threshold: configuration.wordCorrectionThreshold,
 				preservingLineBreaks: configuration.preservesLineBreaks)
 		}
+		var usage = Self.customWordUsage(in: result, customWords: configuration.customWords)
+		// After custom-word correction, so fuzzy matching cannot respell the user's replacement.
+		if !configuration.replacementPairs.isEmpty {
+			let replaced = Self.applyReplacementPairs(result, pairs: configuration.replacementPairs)
+			result = replaced.text
+			usage.merge(replaced.usage, uniquingKeysWith: +)
+		}
 		result = Self.convertChineseScript(
 			result, to: configuration.chineseScript, language: language,
 			preferredLanguages: configuration.preferredLanguages)
-		return result
+		return (result, usage)
 	}
 }
 

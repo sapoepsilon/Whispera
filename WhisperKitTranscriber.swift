@@ -989,7 +989,7 @@ import WhisperKit
 		guard !trimmed.isEmpty, trimmed != Self.liveWaitingPlaceholder else { return "" }
 		return processTranscriptText(
 			trimmed, detectedLanguage: language,
-			enableTranslation: decodingOptions?.task == .translate)
+			enableTranslation: decodingOptions?.task == .translate, recordsDictionaryUsage: false)
 	}
 
 
@@ -1239,7 +1239,7 @@ import WhisperKit
 
 	func processTranscriptText(
 		_ text: String, detectedLanguage: String?, enableTranslation: Bool, preservingLineBreaks: Bool = false,
-		engineHonorsLanguage: Bool = true
+		engineHonorsLanguage: Bool = true, recordsDictionaryUsage: Bool = true
 	) -> String {
 		guard !text.isEmpty else { return text }
 		var configuration = TextProcessingSettings.configuration(from: textProcessingDefaults)
@@ -1251,7 +1251,11 @@ import WhisperKit
 			modelDetectedLanguage: detectedLanguage,
 			text: text
 		)
-		let processed = TranscriptTextProcessor(configuration: configuration).process(text, language: evidence)
+		let (processed, usage) = TranscriptTextProcessor(configuration: configuration).processReportingUsage(
+			text, language: evidence)
+		if recordsDictionaryUsage {
+			DictionaryStore.recordUsage(usage, in: textProcessingDefaults)
+		}
 		if processed != text {
 			AppLogger.shared.transcriber.log(
 				"Text processing changed transcript (language evidence: \(evidence))")
