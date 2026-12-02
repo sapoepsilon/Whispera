@@ -829,6 +829,7 @@ struct SettingsView: View {
 					}
 				}
 
+				DictionarySnippetsSettingsSection()
 				TextProcessingSettingsSection()
 
 				SettingsSection("Performance") {

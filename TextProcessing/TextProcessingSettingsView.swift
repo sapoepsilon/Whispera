@@ -9,32 +9,11 @@ struct TextProcessingSettingsSection: View {
 	@AppStorage(TextProcessingSettings.Keys.chineseScriptConversion) private var chineseScriptRaw =
 		ChineseScriptPreference.defaultValue.rawValue
 
-	@State private var customWords = CustomWordsModel()
-	@State private var newCustomWord = ""
 	@State private var customFillerWordsText = TextProcessingSettings.customFillerWords().joined(
 		separator: ", ")
 
 	var body: some View {
-		SettingsSection("Dictionary & Cleanup") {
-			SettingRow(
-				"Custom Words",
-				description: "Names and terms Whisper should spell your way. Close mishearings are corrected."
-			) {
-				HStack(spacing: 6) {
-					TextField("Add word", text: $newCustomWord)
-						.textFieldStyle(.roundedBorder)
-						.frame(width: 140)
-						.onSubmit(addCustomWord)
-						.accessibilityIdentifier("customWordField")
-					Button("Add", action: addCustomWord)
-						.disabled(newCustomWord.trimmingCharacters(in: .whitespaces).isEmpty)
-				}
-			}
-
-			if !customWords.words.isEmpty {
-				FlowingWordList(words: customWords.words, onRemove: removeCustomWord)
-			}
-
+		SettingsSection("Recognition & Cleanup") {
 			SettingRow(
 				"Bias Recognition",
 				description: "Pass custom words to Whisper as a prompt so it prefers those spellings"
@@ -98,16 +77,6 @@ struct TextProcessingSettingsSection: View {
 			}
 		}
 	}
-
-	private func addCustomWord() {
-		guard !TextProcessingSettings.parseList(newCustomWord).isEmpty else { return }
-		customWords.add(newCustomWord)
-		newCustomWord = ""
-	}
-
-	private func removeCustomWord(_ word: String) {
-		customWords.remove(word)
-	}
 }
 
 /// The Custom Words list shown in Settings. It follows the stored list instead of caching it,
@@ -141,35 +110,5 @@ final class CustomWordsModel {
 	func reload() {
 		let stored = TextProcessingSettings.customWords(from: defaults)
 		if stored != words { words = stored }
-	}
-}
-
-private struct FlowingWordList: View {
-	let words: [String]
-	let onRemove: (String) -> Void
-
-	var body: some View {
-		LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: 6, alignment: .leading)], spacing: 6) {
-			ForEach(words, id: \.self) { word in
-				HStack(spacing: 4) {
-					Text(word)
-						.font(.caption)
-						.lineLimit(1)
-						.truncationMode(.tail)
-					Button {
-						onRemove(word)
-					} label: {
-						Image(systemName: "xmark.circle.fill")
-							.font(.caption)
-							.foregroundColor(.secondary)
-					}
-					.buttonStyle(.plain)
-					.accessibilityLabel("Remove \(word)")
-				}
-				.padding(.horizontal, 8)
-				.padding(.vertical, 4)
-				.background(Capsule().fill(Color.secondary.opacity(0.12)))
-			}
-		}
 	}
 }

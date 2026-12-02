@@ -18,6 +18,7 @@ enum TextProcessingSettings {
 	static func configuration(from defaults: UserDefaults = .standard) -> TextProcessingConfiguration {
 		var configuration = TextProcessingConfiguration()
 		configuration.customWords = customWords(from: defaults)
+		configuration.replacementPairs = DictionaryStore.replacementPairs(from: defaults)
 		if let threshold = defaults.object(forKey: Keys.wordCorrectionThreshold) as? Double {
 			configuration.wordCorrectionThreshold = min(
 				max(threshold, wordCorrectionThresholdRange.lowerBound), wordCorrectionThresholdRange.upperBound
