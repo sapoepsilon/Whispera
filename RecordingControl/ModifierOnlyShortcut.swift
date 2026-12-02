@@ -96,7 +96,8 @@ enum ModifierOnlyShortcut: String, CaseIterable, Sendable {
 /// How a stored dictation shortcut is shown to people.
 enum ShortcutDisplay {
 	static func text(for stored: String) -> String {
-		ModifierOnlyShortcut(stored: stored)?.displayName ?? stored
+		ModifierOnlyShortcut(stored: stored)?.displayName ?? MouseButtonTrigger(stored: stored)?.displayName
+			?? stored
 	}
 }
 

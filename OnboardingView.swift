@@ -188,6 +188,11 @@ struct OnboardingView: View {
 			globalShortcut = customShortcut
 			shortcutManager.currentShortcut = customShortcut
 			storedLaunchAtLogin = launchAtLogin
+			// Before this the choice was only stored, so the app never actually opened at login
+			if !AppDelegate.isRunningAsTestHost {
+				LaunchAtLogin.shared.setEnabled(launchAtLogin)
+				LaunchAtLogin.shared.refresh()
+			}
 		case 3:
 			break
 		case 4:
