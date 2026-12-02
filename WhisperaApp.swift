@@ -195,9 +195,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopoverD
 			await PostProcessingMigration.migrateIfNeeded(in: .standard, store: RecipeStore.shared)
 			audioManager = AudioManager()
 			let coordinator = DictationCoordinator.shared
+			let commandMode = CommandModeController.shared
 			audioManager.dictationProcessor = { text, cleanUp, context in
-				await coordinator.processDictation(text, cleanUp: cleanUp, context: context)
+				if await commandMode.handleDictation(text, context: context) { return nil }
+				let result = await coordinator.processDictation(text, cleanUp: cleanUp, context: context)
+				commandMode.noteDictation(result?.text)
+				return result
 			}
+			commandMode.attach(audioManager: audioManager)
 			shortcutManager = GlobalShortcutManager()
 			fileTranscriptionManager = FileTranscriptionManager()
 			networkDownloader = NetworkFileDownloader()

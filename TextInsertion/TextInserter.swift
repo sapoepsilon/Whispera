@@ -246,7 +246,7 @@ final class TextInserter {
 		if method == .commandV || method == .typeCharacters, !keyPoster.canPostEvents {
 			// Live segments are all in history; one segment alone on the clipboard would mislead.
 			// A secret is never left behind, even to rescue it.
-			let copied = context == .finalTranscript && !concealed
+			let copied = context != .liveSegment && !concealed
 			if copied {
 				ClipboardWriter.write(text, to: pasteboard, transient: false)
 			}

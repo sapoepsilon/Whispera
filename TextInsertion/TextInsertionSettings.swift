@@ -69,6 +69,9 @@ enum AutoSubmitKey: String, CaseIterable, Identifiable, Sendable {
 enum InsertionContext: Sendable {
 	case finalTranscript
 	case liveSegment
+	/// A Command Mode result: replaces the selection, so it gets no trailing space and never
+	/// auto-submits.
+	case commandOutput
 }
 
 struct TextInsertionSettings: Equatable, Sendable {
@@ -178,6 +181,8 @@ struct TextInsertionSettings: Equatable, Sendable {
 	func effectiveMethod(for context: InsertionContext) -> PasteMethod {
 		switch (context, pasteMethod) {
 		case (.liveSegment, .copyOnly), (.liveSegment, .externalScript): return .commandV
+		// A command replaces the selection in place, which only a paste does reliably
+		case (.commandOutput, .copyOnly), (.commandOutput, .externalScript): return .commandV
 		default: return pasteMethod
 		}
 	}

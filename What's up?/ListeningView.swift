@@ -13,6 +13,8 @@ enum PillPhase: Equatable {
 	/// has already dismissed and must not come back to repeat the status.
 	case finalizing(String)
 	case runningRecipe(String)
+	/// A Command Mode instruction or transform waiting on the LLM.
+	case command(String)
 	case recording
 }
 
@@ -40,6 +42,8 @@ struct PillLayout: Equatable {
 	/// tint. Distinct from `actionIcon != noActionGlyph` so the tint has one
 	/// authority rather than a glyph comparison.
 	var actionArmed: Bool
+	/// The recording is a Command Mode instruction, which the pill labels.
+	var commandListening = false
 
 	/// Dynamic-Type scale factor applied to the pill's fixed height so larger
 	/// text sizes grow the pill instead of clipping it.
@@ -63,6 +67,7 @@ struct ListeningView: View {
 	@State private var whisperKit = WhisperKitTranscriber.shared
 	@State private var live = LiveTranscriptionState.shared
 	@State private var coordinator = DictationCoordinator.shared
+	@State private var commandMode = CommandModeController.shared
 	@State private var controls = PillControlsState()
 	@State private var showCancel = false
 	@State private var deviceManager = AudioDeviceManager.shared
@@ -123,6 +128,9 @@ struct ListeningView: View {
 		case .recording:
 			return .recording
 		case .transcribing:
+			if case .running(let label) = commandMode.phase {
+				return .command(label)
+			}
 			// The post-dictation recipe runs while `isTranscribing` is still true, so
 			// it is a phase of this pill rather than a second floating surface.
 			if coordinator.isRunning {
@@ -161,7 +169,8 @@ struct ListeningView: View {
 			actionIcon: ListeningPostAction.glyph(
 				defaultCommandId: defaultCommandId, recipes: recipeStore.recipes),
 			actionArmed: ListeningPostAction.isArmed(
-				defaultCommandId: defaultCommandId, recipes: recipeStore.recipes)
+				defaultCommandId: defaultCommandId, recipes: recipeStore.recipes),
+			commandListening: commandMode.phase == .listening
 		)
 	}
 
@@ -189,6 +198,22 @@ struct ListeningView: View {
 			}
 		case .runningRecipe(let name):
 			runningRecipeView(name)
+		case .command(let label):
+			HStack(spacing: PillSpacing.sm) {
+				PillStatusRow(indicator: .progress, text: String(localized: "Command · \(label)…"))
+				Button {
+					commandMode.cancel()
+				} label: {
+					Image(systemName: "xmark.circle.fill")
+						.font(.system(size: 16))
+						.foregroundColor(.secondary)
+						.frame(width: 22, height: 22)
+						.contentShape(Rectangle())
+				}
+				.buttonStyle(.plain)
+				.help(String(localized: "Cancel command (Esc)"))
+				.accessibilityLabel("Cancel command")
+			}
 		}
 	}
 
@@ -207,6 +232,14 @@ struct ListeningView: View {
 			}
 
 			deviceIcon
+
+			if layout.commandListening {
+				Text("Command")
+					.font(.system(.caption, design: .rounded).weight(.semibold))
+					.foregroundColor(.accentColor)
+					.lineLimit(1)
+					.accessibilityIdentifier("pillCommandLabel")
+			}
 
 			// A slow wireless or Continuity mic can take seconds to start; the wait stays cancellable. WHI-54
 			if layout.phase == .initializing {
