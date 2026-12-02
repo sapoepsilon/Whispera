@@ -21,6 +21,7 @@ class GlobalShortcutManager: ObservableObject {
 	private var queueManager: TranscriptionQueueManager?
 	private var isProcessingFileOperation = false
 	private let cleanUpShortcutMonitor = CleanUpShortcutMonitor()
+	private let scratchpadShortcutMonitor = ScratchpadShortcutMonitor()
 	private var requestedBackend = HotkeyBackend.preferred()
 	private var activeBackend = HotkeyBackend.eventMonitor
 	private var isPollingForAccessibility = false
@@ -92,6 +93,8 @@ class GlobalShortcutManager: ObservableObject {
 		logger.info("AudioManager set, checking accessibility status...")
 		cleanUpShortcutMonitor.attach(audioManager: manager)
 		Task { @MainActor in HandsFreeCoordinator.shared.attach(audioManager: manager) }
+		Task { @MainActor in ScratchpadWindowController.shared.attach(audioManager: manager) }
+		scratchpadShortcutMonitor.attach()
 		checkAccessibilityStatus()
 		observeRecordingStateForCancel()
 	}
@@ -191,6 +194,7 @@ class GlobalShortcutManager: ObservableObject {
 		}
 		cleanUpShortcutMonitor.reinstall()
 		Task { @MainActor in HandsFreeCoordinator.shared.reinstallShortcuts() }
+		scratchpadShortcutMonitor.reinstall()
 		monitorsKeyRelease = RecordingControlSettings().activationMode.needsKeyRelease
 
 		if let modifierKey = ModifierOnlyShortcut(stored: currentShortcut) {

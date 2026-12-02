@@ -164,6 +164,9 @@ final class TextInserter {
 	private let settingsProvider: () -> TextInsertionSettings
 	private let keyPoster: KeyEventPosting
 	private let isSecureInputActive: () -> Bool
+	/// Lets an in-app editor (the scratchpad) take the text directly instead of a paste.
+	/// Returns true when it took the text.
+	var directInsertion: ((String, InsertionContext) -> Bool)?
 	private let logger = AppLogger.shared.general
 	private let typingStepDelayMs = 4
 	private let autoSubmitDelayMs = 50
@@ -238,6 +241,7 @@ final class TextInserter {
 		let settings = settingsProvider()
 		let text = settings.preparedText(rawText, for: context)
 		let method = settings.effectiveMethod(for: context)
+		if directInsertion?(text, context) == true { return }
 		// Checked again here because live segments reach the inserter without going through the
 		// dictation's own secure-input check
 		let concealed = concealed || isSecureInputActive()

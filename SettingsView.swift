@@ -554,6 +554,13 @@ struct SettingsView: View {
 					MouseButtonShortcutNotes(shortcut: globalShortcut)
 					ActionShortcutsSettingsRows()
 
+					SettingRow(
+						"Scratchpad Shortcut",
+						description: "Shows or hides the Scratchpad for quick voice notes."
+					) {
+						ScratchpadShortcutRecorder()
+					}
+
 					SecureInputSettingsRows()
 
 					SettingRow("Sound Feedback") {
