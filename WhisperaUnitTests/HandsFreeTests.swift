@@ -394,3 +394,14 @@ struct ActionShortcutTests {
 		#expect(ActionShortcut.conflict(for: "⌃⌥C", assigningTo: .copyLastTranscript, defaults: defaults) == nil)
 	}
 }
+
+struct RepastedTranscriptInsertionTests {
+	@Test func pasteLastTranscriptNeverAutoSubmits() {
+		var settings = TextInsertionSettings()
+		settings.autoSubmit = true
+		settings.appendTrailingSpace = true
+		#expect(settings.shouldAutoSubmit(for: .finalTranscript))
+		#expect(!settings.shouldAutoSubmit(for: .repastedTranscript))
+		#expect(settings.preparedText("Hello", for: .repastedTranscript) == "Hello ")
+	}
+}

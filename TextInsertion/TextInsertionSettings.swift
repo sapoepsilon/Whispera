@@ -72,6 +72,10 @@ enum InsertionContext: Sendable {
 	/// A Command Mode result: replaces the selection, so it gets no trailing space and never
 	/// auto-submits.
 	case commandOutput
+	/// A transcript pasted again on request (Paste Last Transcript, Undo Last AI Edit). It is
+	/// formatted like a dictation but never auto-submits: Return would send something the
+	/// user only meant to look at or edit.
+	case repastedTranscript
 }
 
 struct TextInsertionSettings: Equatable, Sendable {
@@ -161,7 +165,7 @@ struct TextInsertionSettings: Equatable, Sendable {
 
 	// Live dictation already separates segments with a leading space
 	func preparedText(_ text: String, for context: InsertionContext) -> String {
-		guard appendTrailingSpace, context == .finalTranscript,
+		guard appendTrailingSpace, context == .finalTranscript || context == .repastedTranscript,
 			let last = text.last, !last.isWhitespace
 		else { return text }
 		return text + " "

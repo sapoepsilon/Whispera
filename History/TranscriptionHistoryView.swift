@@ -348,7 +348,7 @@ struct TranscriptionHistoryView: View {
 		NSApp.hide(nil)
 		Task { @MainActor in
 			try? await Task.sleep(for: .milliseconds(300))
-			TextInserter.shared.insert(original, context: .finalTranscript)
+			TextInserter.shared.insert(original, context: .repastedTranscript)
 		}
 	}
 

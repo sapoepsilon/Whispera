@@ -632,7 +632,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopoverD
 			return
 		}
 		AppLogger.shared.general.info("Pasting the original transcript of the last AI-edited dictation")
-		TextInserter.shared.insert(original, context: .finalTranscript)
+		TextInserter.shared.insert(original, context: .repastedTranscript)
 	}
 
 	// Settings open, two tiers. First try the native SwiftUI Settings scene via

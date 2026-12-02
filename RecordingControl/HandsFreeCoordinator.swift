@@ -87,7 +87,7 @@ final class HandsFreeCoordinator {
 			audioManager?.postNotice(String(localized: "No transcript yet"), notifyWhenHidden: true)
 			return
 		}
-		TextInserter.shared.insert(text, context: .finalTranscript)
+		TextInserter.shared.insert(text, context: .repastedTranscript)
 	}
 
 	func copyLastTranscript() {

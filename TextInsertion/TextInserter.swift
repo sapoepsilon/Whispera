@@ -278,7 +278,8 @@ final class TextInserter {
 		}
 
 		// A secret typed into a password field is not left behind on the clipboard
-		if context == .finalTranscript, settings.clipboardHandling == .keepTranscript, !concealed,
+		if context == .finalTranscript || context == .repastedTranscript,
+			settings.clipboardHandling == .keepTranscript, !concealed,
 			method == .typeCharacters || method == .externalScript
 		{
 			ClipboardWriter.write(text, to: pasteboard, transient: false)
