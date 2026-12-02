@@ -23,8 +23,7 @@ enum TextProcessingSettings {
 				max(threshold, wordCorrectionThresholdRange.lowerBound), wordCorrectionThresholdRange.upperBound
 			)
 		}
-		configuration.fillerWordRemovalEnabled =
-			defaults.object(forKey: Keys.fillerWordRemovalEnabled) as? Bool ?? true
+		configuration.fillerWordRemovalEnabled = CleanupLevel.current(in: defaults).removesFillerWords
 		configuration.customFillerWords = customFillerWords(from: defaults)
 		configuration.chineseScript =
 			defaults.string(forKey: Keys.chineseScriptConversion).flatMap(ChineseScriptPreference.init(rawValue:))

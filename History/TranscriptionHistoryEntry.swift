@@ -119,6 +119,21 @@ final class TranscriptionHistoryEntry {
 		appStyle = postProcessing.style?.style.rawValue
 	}
 
+	/// The speech model's text when a recipe rewrote it, for "Paste Original" and
+	/// "Revert to Original"; nil when nothing was rewritten.
+	var aiEditedOriginal: String? {
+		guard let raw = rawText, !raw.isEmpty, let processed = postProcessedText, processed != raw else {
+			return nil
+		}
+		return raw
+	}
+
+	/// Shows the speech model's text again and forgets the recipe's rewrite.
+	func revertToOriginal() {
+		guard let original = aiEditedOriginal else { return }
+		apply(transcript: original, postProcessing: nil)
+	}
+
 	/// The app the original dictation went to, for "Clean Up Again".
 	var appContext: DictationAppContext? {
 		appBundleID.map { DictationAppContext(bundleID: $0, appName: appName, platform: .mac) }
@@ -129,6 +144,14 @@ final class TranscriptionHistoryEntry {
 		guard let style = appStyle.flatMap(DictationStyle.init(rawValue:)), style != .verbatim else { return nil }
 		let target = appName ?? appCategory.flatMap(AppCategory.init(rawValue:))?.displayName ?? ""
 		return String(localized: "Formatted for \(target) (\(style.displayName.lowercased()))")
+	}
+}
+
+/// "Undo Last AI Edit": the original of the newest dictation, if a recipe rewrote it.
+enum LastAIEdit {
+	/// `entries` newest first, as the history store keeps them.
+	static func latest(in entries: [TranscriptionHistoryEntry]) -> String? {
+		entries.first { !$0.didFail && !$0.text.isEmpty }?.aiEditedOriginal
 	}
 }
 

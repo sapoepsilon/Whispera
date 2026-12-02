@@ -1244,6 +1244,8 @@ import WhisperKit
 		guard !text.isEmpty else { return text }
 		var configuration = TextProcessingSettings.configuration(from: textProcessingDefaults)
 		configuration.preservesLineBreaks = preservingLineBreaks
+		configuration.smartFormattingEnabled =
+			!preservingLineBreaks && CleanupLevel.current(in: textProcessingDefaults).formatsText
 		let evidence = TranscriptTextProcessor.languageEvidence(
 			selectedLanguageCode: Self.pipelineLanguageCode(
 				selectedLanguage: selectedLanguage, engineHonorsLanguage: engineHonorsLanguage),
