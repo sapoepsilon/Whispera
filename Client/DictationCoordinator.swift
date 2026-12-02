@@ -37,6 +37,8 @@ final class DictationCoordinator {
 	private let styleSettings: () -> AppStyleSettings
 	private let cleanupLevel: () -> CleanupLevel
 	private let llmServerConfigured: () -> Bool
+	private let textContext: @MainActor (DictationAppContext?) -> DictationTextContext?
+	private let contextSettings: () -> ContextAwarenessSettings
 	private var currentTask: Task<DictationResult?, Never>?
 
 	init(
@@ -47,6 +49,10 @@ final class DictationCoordinator {
 		styleSettings: @escaping () -> AppStyleSettings = { AppStyleSettingsStore().load() },
 		cleanupLevel: @escaping () -> CleanupLevel = { .light },
 		llmServerConfigured: @escaping () -> Bool = { false },
+		textContext: @escaping @MainActor (DictationAppContext?) -> DictationTextContext? = {
+			DictationContextStore.shared.context(for: $0)
+		},
+		contextSettings: @escaping () -> ContextAwarenessSettings = { ContextAwarenessSettings() },
 		run: @escaping (Recipe, String) async throws -> String = { recipe, input in
 			try await RecipeRouter.shared.run(recipe: recipe, input: input)
 		}
@@ -58,6 +64,8 @@ final class DictationCoordinator {
 		self.styleSettings = styleSettings
 		self.cleanupLevel = cleanupLevel
 		self.llmServerConfigured = llmServerConfigured
+		self.textContext = textContext
+		self.contextSettings = contextSettings
 		self.run = run
 	}
 
@@ -127,21 +135,25 @@ final class DictationCoordinator {
 	/// `context` is the app the dictation started in; with "Match style to app" on, a recipe
 	/// that qualifies is formatted for that app's category (nil counts as "other").
 	func processDictation(
-		_ transcription: String, cleanUp: Bool, context: DictationAppContext?
+		_ spoken: String, cleanUp: Bool, context: DictationAppContext?
 	) async -> DictationResult? {
 		currentTask?.cancel()
 
 		// Empty/whitespace dictation: do nothing — never spend a model call.
-		guard !transcription.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+		guard !spoken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
 			return nil
 		}
+		let settings = contextSettings()
+		let surroundings = settings.isEnabled ? textContext(context) : nil
+		let transcription = tagFiles(in: spoken, app: context, surroundings: surroundings, settings: settings)
 
 		guard let selected = selectRecipe(for: transcription, cleanUp: cleanUp) else {
 			return DictationResult(
 				text: styledText(transcription, recipe: nil, context: context), history: nil)
 		}
 		let (selectedRecipe, input) = selected
-		let (recipe, style) = styled(selectedRecipe, context: context)
+		let (styledRecipe, style) = styled(selectedRecipe, context: context)
+		let recipe = ContextCleanUpPrompt.apply(to: styledRecipe, context: surroundings)
 
 		isRunning = true
 		runningRecipeName = recipe.name
@@ -176,6 +188,22 @@ final class DictationCoordinator {
 			let outcome = await execute(recipe, input: transcript)
 		else { return HistoryPostProcessing(recipe: recipe, outcome: nil, context: context, style: style) }
 		return HistoryPostProcessing(recipe: recipe, outcome: outcome, context: context, style: style)
+	}
+
+	/// "tag foo dot swift" → "@foo.swift" in Cursor and Windsurf (and, when switched on, VS Code
+	/// and terminals), for files the window's project or the text near the cursor names.
+	private func tagFiles(
+		in transcription: String, app: DictationAppContext?, surroundings: DictationTextContext?,
+		settings: ContextAwarenessSettings
+	) -> String {
+		guard let surroundings, settings.tagsFiles(in: CodingApp.kind(for: app?.bundleID)) else {
+			return transcription
+		}
+		let tagged = FileTagger.tag(transcription, knownFiles: surroundings.knownFileNames)
+		if tagged != transcription {
+			AppLogger.shared.recipes.info("Tagged files in the dictation for \(app?.bundleID ?? "unknown")")
+		}
+		return tagged
 	}
 
 	/// The recipe with the app's style fragment, when styles are on and the recipe qualifies.

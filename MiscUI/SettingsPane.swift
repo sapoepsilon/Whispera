@@ -86,7 +86,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 			case .general:
 				[
 					"Microphone", "Whisper Model", "Recording Control", "Shortcuts & Feedback", "Appearance",
-					"Application", "Language",
+					"Application", "Language", "Privacy", "Context Awareness",
 				]
 			case .servers: ["Speech", "LLM server", "Mac Link"]
 			case .account: ["Sign in", "Devices"]

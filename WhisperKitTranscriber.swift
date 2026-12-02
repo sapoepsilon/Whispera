@@ -1057,7 +1057,7 @@ import WhisperKit
 		guard let base = decodingOptions else { return nil }
 		return LivePassSettings(
 			base: base, voiceActivity: VoiceActivitySettings(defaults: .standard),
-			promptWords: TextProcessingSettings.customWords(from: .standard),
+			promptWords: TextProcessingSettings.customWords(from: .standard) + contextPromptWords,
 			minimumNewAudioSeconds: realtimeDelayInterval)
 	}
 
@@ -1209,7 +1209,7 @@ import WhisperKit
 	/// the same load a moment later, so nothing extra is loaded.
 	func loadTokenizerForCustomWords() async {
 		guard let whisperKit, whisperKit.tokenizer == nil,
-			CustomWordPromptObserver.effectivePrompt(in: .standard) != nil
+			CustomWordPromptObserver.effectivePrompt(in: .standard) != nil || !contextPromptWords.isEmpty
 		else { return }
 		do {
 			if whisperKit.modelState == .loaded {
@@ -1224,7 +1224,37 @@ import WhisperKit
 
 	private func customWordPromptTokens() -> [Int]? {
 		Self.promptTokens(
-			for: CustomWordPromptObserver.effectivePrompt(in: .standard), tokenizer: whisperKit?.tokenizer)
+			customPrompt: CustomWordPromptObserver.effectivePrompt(in: .standard), contextWords: contextPromptWords,
+			customWords: TextProcessingSettings.customWords(from: .standard), tokenizer: whisperKit?.tokenizer)
+	}
+
+	/// Names and identifiers read near the cursor for the dictation in progress; they bias that
+	/// dictation only and are cleared when it is done.
+	private(set) var contextPromptWords: [String] = []
+
+	func setContextPromptWords(_ words: [String]) {
+		guard words != contextPromptWords else { return }
+		contextPromptWords = words
+		if decodingOptions != nil {
+			refreshDecodingOptions()
+		}
+	}
+
+	/// The custom-word prompt with as many context words in front of it as the token budget allows.
+	nonisolated static func promptTokens(
+		customPrompt: String?, contextWords: [String], customWords: [String], tokenizer: (any WhisperTokenizer)?
+	) -> [Int]? {
+		guard let tokenizer, !contextWords.isEmpty else {
+			return promptTokens(for: customPrompt, tokenizer: tokenizer)
+		}
+		let customCount = promptTokens(for: customPrompt, tokenizer: tokenizer)?.count ?? 0
+		let words = ContextDecoderPrompt.fit(
+			contextWords, excluding: customPrompt == nil ? [] : customWords,
+			budget: ContextDecoderPrompt.maxPromptTokens - customCount
+		) { word in
+			tokenizer.encode(text: " " + word + ",").filter { $0 < tokenizer.specialTokens.specialTokenBegin }.count
+		}
+		return promptTokens(for: ContextDecoderPrompt.merged(contextWords: words, customPrompt: customPrompt), tokenizer: tokenizer)
 	}
 
 	/// Nil without a tokenizer: options built before a model loads carry no prompt, so every
