@@ -22,16 +22,11 @@ struct ScratchpadShortcutSettings {
 
 	/// The other Whispera shortcut on the same key combination, if any. The scratchpad hotkey
 	/// swallows its keystroke, so a clash would take over dictation or another shortcut.
-	static func conflictingShortcut(for shortcut: String, defaults: UserDefaults = .standard) -> String? {
-		guard let combo = ShortcutCombo(shortcut) else { return nil }
-		var others = [ShortcutDefaults.dictation(in: defaults), ShortcutDefaults.fileSelection(in: defaults)]
-		let cleanUp = CleanUpSettings(defaults: defaults)
-		if cleanUp.isOnRequestEnabled { others.append(cleanUp.shortcut) }
-		if let clash = others.first(where: { ShortcutCombo($0) == combo }) {
-			return clash
-		}
-		let cancel = RecordingControlSettings(defaults: defaults).cancelShortcut
-		return cancel.matches(keyCode: combo.keyCode, modifiers: combo.modifiers) ? cancel.display : nil
+	static func conflictingShortcut(
+		for shortcut: String, onlyHigherPriority: Bool = false, defaults: UserDefaults = .standard
+	) -> String? {
+		WhisperaShortcutRegistry.conflict(
+			for: shortcut, assigningTo: .scratchpad, onlyHigherPriority: onlyHigherPriority, defaults: defaults)
 	}
 }
 
@@ -51,10 +46,7 @@ final class ScratchpadShortcutMonitor {
 		self.settings = settings
 		defaultsObserver = DefaultsKeyObserver(
 			defaults: settings.defaults,
-			keys: [
-				ScratchpadShortcutSettings.key, ShortcutDefaults.dictationKey, ShortcutDefaults.fileSelectionKey,
-				CleanUpSettings.Key.shortcut, CleanUpSettings.Key.onRequestEnabled,
-			]
+			keys: WhisperaShortcutRegistry.defaultsKeys
 		) { [weak self] in
 			self?.reinstallIfChanged()
 		}
@@ -77,7 +69,8 @@ final class ScratchpadShortcutMonitor {
 	private func reinstallIfChanged() {
 		guard isAttached else { return }
 		let shortcut = settings.shortcut
-		let conflict = ScratchpadShortcutSettings.conflictingShortcut(for: shortcut, defaults: settings.defaults)
+		let conflict = ScratchpadShortcutSettings.conflictingShortcut(
+			for: shortcut, onlyHigherPriority: true, defaults: settings.defaults)
 		let signature = "\(shortcut)|\(AXIsProcessTrusted())|\(conflict ?? "")"
 		guard signature != installedSignature else { return }
 		installedSignature = signature

@@ -45,11 +45,7 @@ final class HandsFreeCoordinator {
 				ActionShortcutMonitor(.pasteLastTranscript) { [weak self] in self?.pasteLastTranscript() },
 				ActionShortcutMonitor(.copyLastTranscript) { [weak self] in self?.copyLastTranscript() },
 			]
-			var keys = ActionShortcut.allCases.map(\.defaultsKey)
-			keys += [
-				ShortcutDefaults.dictationKey, ShortcutDefaults.fileSelectionKey, CleanUpSettings.Key.shortcut,
-				CleanUpSettings.Key.onRequestEnabled, RecordingControlSettings.CancelKey.keyCode,
-			]
+			let keys = WhisperaShortcutRegistry.defaultsKeys
 			defaultsObserver = DefaultsKeyObserver(keys: keys) { [weak self] in
 				self?.monitors.forEach { $0.reinstall() }
 			}

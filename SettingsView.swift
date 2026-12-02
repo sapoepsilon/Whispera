@@ -221,6 +221,8 @@ struct SettingsView: View {
 	@State private var isRecordingFileShortcut = false
 	@State private var eventMonitor: Any?
 	@State private var isRecordingMouseButton = false
+	/// Why the shortcut just recorded was refused; shown as an alert.
+	@State private var shortcutRejection: String?
 	@State private var mouseRecorderMonitors: [Any] = []
 	@State private var mouseRecorderToken: UUID?
 	@State private var modifierRecording = ModifierOnlyRecording()
@@ -390,6 +392,15 @@ struct SettingsView: View {
 		}
 		.onChange(of: liveTranscription.failure) {
 			showingTranscriptionFailure = liveTranscription.failure != nil
+		}
+		.alert(
+			"Shortcut not available",
+			isPresented: Binding(get: { shortcutRejection != nil }, set: { if !$0 { shortcutRejection = nil } }),
+			presenting: shortcutRejection
+		) { _ in
+			Button("OK", role: .cancel) {}
+		} message: { message in
+			Text(message)
 		}
 		.alert("Storage Details", isPresented: $showingStorageDetails) {
 			Button("OK") {}
@@ -1477,13 +1488,22 @@ struct SettingsView: View {
 				self.modifierRecording.keyDown()
 				let shortcut = self.formatKeyEvent(event)
 				if !shortcut.isEmpty {
-					self.globalShortcut = shortcut
 					self.stopRecording()
+					if let conflict = WhisperaShortcutRegistry.conflict(for: shortcut, assigningTo: .dictation) {
+						self.rejectShortcut(shortcut, conflict: conflict)
+					} else {
+						self.globalShortcut = shortcut
+					}
 				}
 				return nil
 			}
 			return event
 		}
+	}
+
+	private func rejectShortcut(_ shortcut: String, conflict: String) {
+		AppLogger.shared.general.info("Refused shortcut \(shortcut): already used by \(conflict)")
+		shortcutRejection = String(localized: "\(shortcut) is already used by another Whispera shortcut (\(conflict)).")
 	}
 
 	private func stopRecording() {
@@ -1543,8 +1563,12 @@ struct SettingsView: View {
 			if self.isRecordingFileShortcut {
 				let shortcut = self.formatKeyEvent(event)
 				if !shortcut.isEmpty {
-					self.fileSelectionShortcut = shortcut
 					self.stopRecordingFileShortcut()
+					if let conflict = WhisperaShortcutRegistry.conflict(for: shortcut, assigningTo: .fileSelection) {
+						self.rejectShortcut(shortcut, conflict: conflict)
+					} else {
+						self.fileSelectionShortcut = shortcut
+					}
 				}
 				return nil
 			}

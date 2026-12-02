@@ -267,7 +267,7 @@ final class CommandTransformStore {
 		transforms = Self.load(from: defaults)
 	}
 
-	static func load(from defaults: UserDefaults) -> [CommandTransform] {
+	nonisolated static func load(from defaults: UserDefaults) -> [CommandTransform] {
 		guard let data = defaults.data(forKey: CommandModeSettings.Key.transforms),
 			let decoded = try? JSONDecoder().decode([CommandTransform].self, from: data)
 		else { return [] }
@@ -281,29 +281,6 @@ final class CommandTransformStore {
 }
 
 // MARK: - Shortcuts
-
-enum CommandModeShortcuts {
-	/// The first of `others` that is the same key combination as `shortcut`.
-	static func conflict(for shortcut: String, among others: [String]) -> String? {
-		guard let combo = ShortcutCombo(shortcut) else { return nil }
-		return others.first { ShortcutCombo($0) == combo }
-	}
-
-	/// Every other Whispera shortcut a Command Mode binding must not collide with.
-	static func takenShortcuts(
-		excludingTransformID: String? = nil, excludingCommand: Bool = false,
-		defaults: UserDefaults = .standard, transforms: [CommandTransform]
-	) -> [String] {
-		var taken = [ShortcutDefaults.dictation(in: defaults), ShortcutDefaults.fileSelection(in: defaults)]
-		let cleanUp = CleanUpSettings(defaults: defaults)
-		if cleanUp.isOnRequestEnabled { taken.append(cleanUp.shortcut) }
-		if !excludingCommand { taken.append(CommandModeSettings(defaults: defaults).shortcut) }
-		for transform in transforms where transform.id != excludingTransformID {
-			if let shortcut = transform.activeShortcut { taken.append(shortcut) }
-		}
-		return taken
-	}
-}
 
 // MARK: - Running a prompt
 

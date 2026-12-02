@@ -87,11 +87,7 @@ final class CommandModeController {
 		self.audioManager = audioManager
 		defaultsObserver = DefaultsKeyObserver(
 			defaults: settings.defaults,
-			keys: [
-				CommandModeSettings.Key.enabled, CommandModeSettings.Key.shortcut,
-				CommandModeSettings.Key.polishShortcut, CommandModeSettings.Key.transforms,
-				RecordingControlSettings.Key.activationMode,
-			]
+			keys: WhisperaShortcutRegistry.defaultsKeys + [RecordingControlSettings.Key.activationMode]
 		) { [weak self] in
 			self?.transformStore.reload()
 			self?.reinstallIfChanged()
@@ -118,11 +114,12 @@ final class CommandModeController {
 
 	private func reinstallIfChanged() {
 		let transforms = transformStore.all(settings: settings)
+		let registered = WhisperaShortcutRegistry.entries(defaults: settings.defaults).map(\.shortcut)
 		let signature =
 			[
 				"\(settings.isEnabled)", settings.shortcut,
 				"\(RecordingControlSettings().activationMode.rawValue)",
-			] + transforms.map { "\($0.id)=\($0.activeShortcut ?? "")" }
+			] + transforms.map { "\($0.id)=\($0.activeShortcut ?? "")" } + registered
 		let joined = signature.joined(separator: "|")
 		guard joined != installedSignature, audioManager != nil else { return }
 		installedSignature = joined
@@ -132,7 +129,7 @@ final class CommandModeController {
 		guard settings.isEnabled else { return }
 
 		register(
-			settings.shortcut, name: "Command",
+			settings.shortcut, owner: .commandMode, name: "Command",
 			press: { [weak self] in
 				self?.handleCommandPress()
 			},
@@ -143,7 +140,7 @@ final class CommandModeController {
 			guard let shortcut = transform.activeShortcut else { continue }
 			let id = transform.id
 			register(
-				shortcut, name: transform.name,
+				shortcut, owner: .transform(id), name: transform.name,
 				press: { [weak self] in
 					self?.runTransform(id: id)
 				}, release: nil)
@@ -151,9 +148,15 @@ final class CommandModeController {
 	}
 
 	private func register(
-		_ shortcut: String, name: String, press: @escaping @MainActor () -> Void,
+		_ shortcut: String, owner: WhisperaShortcutOwner, name: String, press: @escaping @MainActor () -> Void,
 		release: (@MainActor () -> Void)?
 	) {
+		if let conflict = WhisperaShortcutRegistry.conflict(
+			for: shortcut, assigningTo: owner, onlyHigherPriority: true, defaults: settings.defaults)
+		{
+			logger.error("Command Mode: \(name) shortcut is the same as \(conflict); not registered")
+			return
+		}
 		guard let combo = ShortcutCombo(shortcut),
 			let spec = CarbonHotKeyMapping.spec(keyCode: combo.keyCode, modifiers: combo.modifiers)
 		else {

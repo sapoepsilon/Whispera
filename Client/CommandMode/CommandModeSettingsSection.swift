@@ -219,11 +219,8 @@ struct CommandModeSettingsSection: View {
 				alert = .unusableKey
 				return nil
 			}
-			let taken = CommandModeShortcuts.takenShortcuts(
-				excludingTransformID: target == Self.commandTarget ? nil : target,
-				excludingCommand: target == Self.commandTarget,
-				transforms: store.all(settings: CommandModeSettings()))
-			if let conflict = CommandModeShortcuts.conflict(for: formatted, among: taken) {
+			let owner: WhisperaShortcutOwner = target == Self.commandTarget ? .commandMode : .transform(target)
+			if let conflict = WhisperaShortcutRegistry.conflict(for: formatted, assigningTo: owner) {
 				alert = .conflict(formatted, conflict)
 				return nil
 			}

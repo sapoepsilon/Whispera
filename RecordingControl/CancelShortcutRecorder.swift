@@ -64,13 +64,9 @@ struct CancelShortcutRecorder: View {
 	}
 
 	private func save(_ binding: CancelShortcutBinding) {
-		let defaults = UserDefaults.standard
-		let taken = [
-			ShortcutDefaults.dictation(in: defaults),
-			ShortcutDefaults.fileSelection(in: defaults),
-			CleanUpSettings().shortcut,
-		]
-		switch binding.rejection(taken: taken) {
+		let clash = WhisperaShortcutRegistry.conflict(
+			modifiers: binding.modifiers, keyCode: binding.keyCode, assigningTo: .cancel)
+		switch binding.rejection(taken: []) ?? clash.map(CancelShortcutBinding.Rejection.sameAsShortcut) {
 		case .needsModifier:
 			rejection = String(
 				localized:

@@ -20,7 +20,7 @@ final class CleanUpShortcutMonitor {
 		self.settings = settings
 		defaultsObserver = DefaultsKeyObserver(
 			defaults: settings.defaults,
-			keys: [CleanUpSettings.Key.onRequestEnabled, CleanUpSettings.Key.shortcut]
+			keys: WhisperaShortcutRegistry.defaultsKeys
 		) { [weak self] in
 			self?.reinstallIfChanged()
 		}
@@ -47,24 +47,19 @@ final class CleanUpShortcutMonitor {
 	}
 
 	/// The other Whispera shortcut that is the same key combination, if any. The Clean up
-	/// hotkey swallows its keystroke, so a clash would take over the dictation or file shortcut.
-	static func conflictingShortcut(for shortcut: String, defaults: UserDefaults = .standard) -> String? {
-		guard let combo = ShortcutCombo(shortcut) else { return nil }
-		let others = [
-			ShortcutDefaults.dictation(in: defaults),
-			ShortcutDefaults.fileSelection(in: defaults),
-		]
-		if let clash = others.first(where: { ShortcutCombo($0) == combo }) {
-			return clash
-		}
-		let cancel = RecordingControlSettings(defaults: defaults).cancelShortcut
-		return cancel.matches(keyCode: combo.keyCode, modifiers: combo.modifiers) ? cancel.display : nil
+	/// hotkey swallows its keystroke, so a clash would take over another Whispera shortcut.
+	/// The monitor passes `onlyHigherPriority` so a clash stored earlier leaves one of them working.
+	static func conflictingShortcut(
+		for shortcut: String, onlyHigherPriority: Bool = false, defaults: UserDefaults = .standard
+	) -> String? {
+		WhisperaShortcutRegistry.conflict(
+			for: shortcut, assigningTo: .cleanUp, onlyHigherPriority: onlyHigherPriority, defaults: defaults)
 	}
 
 	private func reinstallIfChanged() {
 		let shortcut = settings.shortcut
 		let needsKeyRelease = RecordingControlSettings().activationMode.needsKeyRelease
-		let conflict = Self.conflictingShortcut(for: shortcut, defaults: settings.defaults)
+		let conflict = Self.conflictingShortcut(for: shortcut, onlyHigherPriority: true, defaults: settings.defaults)
 		let signature =
 			"\(settings.isOnRequestEnabled)|\(shortcut)|\(AXIsProcessTrusted())|\(needsKeyRelease)|\(conflict ?? "")"
 		guard signature != installedSignature, audioManager != nil else { return }

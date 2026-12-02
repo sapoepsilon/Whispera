@@ -254,19 +254,25 @@ struct CommandModeSettingsTests {
 	@Test func defaultShortcutDoesNotCollideWithBuiltIns() {
 		let defaults = isolatedDefaults()
 		CleanUpSettings(defaults: defaults).isOnRequestEnabled = true
-		let taken = CommandModeShortcuts.takenShortcuts(
-			excludingCommand: true, defaults: defaults, transforms: [CommandTransform.polish(shortcut: "⌥1")])
-		#expect(CommandModeShortcuts.conflict(for: CommandModeSettings.defaultShortcut, among: taken) == nil)
+		#expect(
+			WhisperaShortcutRegistry.conflict(
+				for: CommandModeSettings.defaultShortcut, assigningTo: .commandMode, defaults: defaults) == nil)
 	}
 
 	@Test func detectsConflicts() {
 		let defaults = isolatedDefaults()
-		let taken = CommandModeShortcuts.takenShortcuts(defaults: defaults, transforms: [])
 		#expect(
-			CommandModeShortcuts.conflict(for: ShortcutDefaults.dictation, among: taken)
+			WhisperaShortcutRegistry.conflict(
+				for: ShortcutDefaults.dictation, assigningTo: .commandMode, defaults: defaults)
 				== ShortcutDefaults.dictation)
-		#expect(CommandModeShortcuts.conflict(for: "⌥9", among: ["⌥9"]) == "⌥9")
-		#expect(CommandModeShortcuts.conflict(for: "⌥8", among: ["⌥9"]) == nil)
+		CommandModeSettings(defaults: defaults).polishShortcut = "⌥9"
+		#expect(
+			WhisperaShortcutRegistry.conflict(for: "⌥9", assigningTo: .transform("mine"), defaults: defaults) == "⌥9")
+		#expect(
+			WhisperaShortcutRegistry.conflict(
+				for: "⌥9", assigningTo: .transform(CommandTransform.polishID), defaults: defaults) == nil)
+		#expect(
+			WhisperaShortcutRegistry.conflict(for: "⌥8", assigningTo: .transform("mine"), defaults: defaults) == nil)
 	}
 }
 

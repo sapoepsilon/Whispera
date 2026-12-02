@@ -37,18 +37,11 @@ enum ActionShortcut: String, CaseIterable, Identifiable {
 	/// The other Whispera shortcut that is the same key combination, if any. These shortcuts
 	/// swallow their keystroke, so a clash would take over the other one.
 	static func conflict(
-		for shortcut: String, assigningTo target: ActionShortcut?, defaults: UserDefaults = .standard
+		for shortcut: String, assigningTo target: ActionShortcut, onlyHigherPriority: Bool = false,
+		defaults: UserDefaults = .standard
 	) -> String? {
-		guard let combo = ShortcutCombo(shortcut) else { return nil }
-		var others = [ShortcutDefaults.dictation(in: defaults), ShortcutDefaults.fileSelection(in: defaults)]
-		let cleanUp = CleanUpSettings(defaults: defaults)
-		if cleanUp.isOnRequestEnabled { others.append(cleanUp.shortcut) }
-		others += allCases.filter { $0 != target }.compactMap { $0.stored(in: defaults) }
-		if let clash = others.first(where: { ShortcutCombo($0) == combo }) {
-			return clash
-		}
-		let cancel = RecordingControlSettings(defaults: defaults).cancelShortcut
-		return cancel.matches(keyCode: combo.keyCode, modifiers: combo.modifiers) ? cancel.display : nil
+		WhisperaShortcutRegistry.conflict(
+			for: shortcut, assigningTo: .action(target), onlyHigherPriority: onlyHigherPriority, defaults: defaults)
 	}
 }
 
@@ -76,7 +69,7 @@ final class ActionShortcutMonitor {
 	/// them even when the stored shortcut is unchanged.
 	func reinstall(force: Bool = false) {
 		let stored = shortcut.stored()
-		let conflict = stored.flatMap { ActionShortcut.conflict(for: $0, assigningTo: shortcut) }
+		let conflict = stored.flatMap { ActionShortcut.conflict(for: $0, assigningTo: shortcut, onlyHigherPriority: true) }
 		let signature = "\(stored ?? "")|\(conflict ?? "")|\(AXIsProcessTrusted())"
 		guard force || signature != installedSignature else { return }
 		installedSignature = signature
