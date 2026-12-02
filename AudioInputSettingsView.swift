@@ -21,9 +21,18 @@ struct AudioInputSettingsRows: View {
 			Toggle("Mute Audio While Recording", isOn: $muteOutputWhileRecording)
 				.labelsHidden()
 		}
+		SettingRow(
+			"Pause Media While Recording",
+			description:
+				"Pause music or video when you start dictating and resume it when you stop. Only media Whispera paused is resumed."
+		) {
+			Toggle("Pause Media While Recording", isOn: $pauseMediaWhileRecording)
+				.labelsHidden()
+		}
 	}
 
 	@AppStorage(SystemOutputMuter.settingKey) private var muteOutputWhileRecording = false
+	@AppStorage(MediaPlaybackPauser.settingKey) private var pauseMediaWhileRecording = false
 	@AppStorage(AutoInputSwitchSettings.enabledKey) private var autoSwitchInput = AutoInputSwitchSettings
 		.defaultEnabled
 }

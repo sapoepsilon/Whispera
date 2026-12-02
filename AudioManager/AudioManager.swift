@@ -1769,6 +1769,7 @@ extension AudioManager {
 	/// Mutes system output once the start sound has had time to play, so the
 	/// user still hears the cue before their speakers go quiet.
 	fileprivate func muteOutputAfterStartSound() {
+		MediaPlaybackPauser.shared.pauseIfEnabled()
 		guard SystemOutputMuter.shared.isEnabled else { return }
 		outputMuteTask?.cancel()
 		let delay = startSoundDuration()
@@ -1786,6 +1787,7 @@ extension AudioManager {
 		outputMuteTask?.cancel()
 		outputMuteTask = nil
 		SystemOutputMuter.shared.restore()
+		MediaPlaybackPauser.shared.resume()
 	}
 	fileprivate func startSoundDuration() -> TimeInterval {
 		FeedbackSoundPlayer.shared.duration(start: true)

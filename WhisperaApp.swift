@@ -182,6 +182,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopoverD
 		// per-mode keys exactly once, keyed off the engine it was typed for.
 		TranscriptionServerURLMigration.migrateIfNeeded(in: .standard)
 		Task { @MainActor in MacLinkHelper.shared.applyAtLaunch() }
+		// A test host would register the DerivedData build and delete the installed app's plist
+		if !Self.isRunningAsTestHost {
+			Task { @MainActor in LaunchAtLogin.shared.migrateIfNeeded() }
+		}
 		#if DEBUG
 			Task { @MainActor in ApprovalCardCenter.shared.showDemoIfRequested() }
 		#endif

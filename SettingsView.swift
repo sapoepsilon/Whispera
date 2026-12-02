@@ -164,7 +164,8 @@ struct SettingsView: View {
 	@AppStorage("soundFeedback") private var soundFeedback = true
 	@AppStorage("startSound") private var startSound = "Tink"
 	@AppStorage("stopSound") private var stopSound = "Pop"
-	@AppStorage("launchAtStartup") private var launchAtStartup = false
+	@AppStorage(LaunchAtLogin.settingKey) private var launchAtStartup = false
+	@State private var launchAtLogin = LaunchAtLogin.shared
 	@AppStorage("enableTranslation") private var enableTranslation = false
 	@AppStorage("enableStreaming") private var enableStreaming = Constants.enableStreamingDefault
 	@AppStorage("selectedLanguage") private var selectedLanguage = Constants.defaultLanguageName
@@ -219,6 +220,9 @@ struct SettingsView: View {
 	@State private var isRecordingShortcut = false
 	@State private var isRecordingFileShortcut = false
 	@State private var eventMonitor: Any?
+	@State private var isRecordingMouseButton = false
+	@State private var mouseRecorderMonitors: [Any] = []
+	@State private var mouseRecorderToken: UUID?
 	@State private var modifierRecording = ModifierOnlyRecording()
 	@State private var fileShortcutEventMonitor: Any?
 	@State private var shortcutRecorderToken: UUID?
@@ -342,6 +346,7 @@ struct SettingsView: View {
 		.onDisappear {
 			stopRecording()
 			stopRecordingFileShortcut()
+			stopRecordingMouseButton()
 		}
 		.onChange(of: selectedModel) { newModel in
 			// Only auto-switch if auto-download is enabled
@@ -527,8 +532,26 @@ struct SettingsView: View {
 								localized:
 									"Press a key combination, or press and release Right ⌘, Right ⌥, Right ⌃, Right ⇧ or Fn on its own to dictate with one key."
 							))
+						Button(
+							isRecordingMouseButton
+								? String(localized: "Click a mouse button…") : String(localized: "Use Mouse Button…")
+						) {
+							if isRecordingMouseButton {
+								stopRecordingMouseButton()
+							} else {
+								startRecordingMouseButton()
+							}
+						}
+						.buttonStyle(.bordered)
+						.foregroundColor(isRecordingMouseButton ? .red : .primary)
+						.help(
+							String(
+								localized:
+									"Click the middle button or a side button (4 to 10) to dictate with it. Left and right click can't be used."
+							))
 					}
 					ModifierOnlyShortcutNotes(shortcut: globalShortcut)
+					MouseButtonShortcutNotes(shortcut: globalShortcut)
 
 					SecureInputSettingsRows()
 
@@ -841,6 +864,7 @@ struct SettingsView: View {
 						Toggle("Launch at Login", isOn: $launchAtStartup)
 							.labelsHidden()
 					}
+					LaunchAtLoginApprovalRow(launchAtLogin: launchAtLogin)
 
 					ThemeSettingRow()
 
@@ -1420,6 +1444,7 @@ struct SettingsView: View {
 	}
 
 	private func startRecording() {
+		stopRecordingMouseButton()
 		isRecordingShortcut = true
 		modifierRecording = ModifierOnlyRecording()
 		ShortcutRecorderGate.shared.end(shortcutRecorderToken)
@@ -1456,6 +1481,44 @@ struct SettingsView: View {
 			NSEvent.removeMonitor(monitor)
 			eventMonitor = nil
 		}
+	}
+
+	private func startRecordingMouseButton() {
+		stopRecording()
+		stopRecordingMouseButton()
+		isRecordingMouseButton = true
+		mouseRecorderToken = ShortcutRecorderGate.shared.begin()
+		let mask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+		let handle: (NSEvent) -> Bool = { event in
+			guard self.isRecordingMouseButton else { return false }
+			switch MouseButtonRecording(buttonNumber: event.buttonNumber) {
+			case .record(let trigger):
+				self.globalShortcut = trigger.storedValue
+				self.stopRecordingMouseButton()
+				return true
+			case .ignore:
+				// Left and right clicks keep working; clicking the recorder button again cancels
+				return false
+			}
+		}
+		if let local = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { event in
+			handle(event) ? nil : event
+		}) {
+			mouseRecorderMonitors.append(local)
+		}
+		if let global = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { event in
+			_ = handle(event)
+		}) {
+			mouseRecorderMonitors.append(global)
+		}
+	}
+
+	private func stopRecordingMouseButton() {
+		isRecordingMouseButton = false
+		ShortcutRecorderGate.shared.end(mouseRecorderToken)
+		mouseRecorderToken = nil
+		mouseRecorderMonitors.forEach { NSEvent.removeMonitor($0) }
+		mouseRecorderMonitors = []
 	}
 
 	private func startRecordingFileShortcut() {
@@ -1542,57 +1605,10 @@ struct SettingsView: View {
 	}
 
 	private func setLaunchAtStartup(_ enabled: Bool) {
-		guard let bundleIdentifier = Bundle.main.bundleIdentifier else {
-			AppLogger.shared.general.error("Could not get bundle identifier")
-			return
-		}
-
-		let launchAgentURL = FileManager.default.homeDirectoryForCurrentUser
-			.appendingPathComponent("Library/LaunchAgents")
-			.appendingPathComponent("\(bundleIdentifier).plist")
-
-		if enabled {
-			// Create launch agent plist
-			let plistContent = """
-				<?xml version="1.0" encoding="UTF-8"?>
-				<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-				<plist version="1.0">
-				<dict>
-					<key>Label</key>
-					<string>\(bundleIdentifier)</string>
-					<key>ProgramArguments</key>
-					<array>
-						<string>\(Bundle.main.executablePath ?? "")</string>
-					</array>
-					<key>RunAtLoad</key>
-					<true/>
-					<key>KeepAlive</key>
-					<false/>
-				</dict>
-				</plist>
-				"""
-
-			do {
-				// Create LaunchAgents directory if it doesn't exist
-				try FileManager.default.createDirectory(
-					at: launchAgentURL.deletingLastPathComponent(),
-					withIntermediateDirectories: true
-				)
-
-				// Write the plist file
-				try plistContent.write(to: launchAgentURL, atomically: true, encoding: .utf8)
-				AppLogger.shared.general.info("Launch at startup enabled")
-			} catch {
-				AppLogger.shared.general.error("Failed to enable launch at startup: \(error)")
-			}
-		} else {
-			// Remove launch agent plist
-			do {
-				try FileManager.default.removeItem(at: launchAgentURL)
-				AppLogger.shared.general.info("Launch at startup disabled")
-			} catch {
-				AppLogger.shared.general.error("Failed to disable launch at startup: \(error)")
-			}
+		if let message = launchAtLogin.setEnabled(enabled) {
+			errorMessage = message
+			showingError = true
+			launchAtLogin.refresh()
 		}
 	}
 
@@ -1601,13 +1617,7 @@ struct SettingsView: View {
 	}
 
 	private func checkLaunchAtStartupStatus() {
-		guard let bundleIdentifier = Bundle.main.bundleIdentifier else { return }
-
-		let launchAgentURL = FileManager.default.homeDirectoryForCurrentUser
-			.appendingPathComponent("Library/LaunchAgents")
-			.appendingPathComponent("\(bundleIdentifier).plist")
-
-		launchAtStartup = FileManager.default.fileExists(atPath: launchAgentURL.path)
+		launchAtLogin.refresh()
 	}
 
 	private func showOnboardingAgain() {

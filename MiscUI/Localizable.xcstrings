@@ -277,6 +277,29 @@
         }
       }
     },
+    "%@ still reaches the app under the pointer, so pick a button that app ignores. Push to talk records while you hold it; toggle starts and stops with a click.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ erreicht weiterhin die App unter dem Zeiger, wähle also eine Taste, die diese App ignoriert. Push-to-Talk nimmt auf, solange du sie hältst; Umschalten startet und stoppt mit einem Klick."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ también llega a la app bajo el puntero, así que elige un botón que esa app ignore. Pulsar para hablar graba mientras lo mantienes; el modo alternar empieza y termina con un clic."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ parvient toujours à l'app sous le pointeur : choisissez un bouton que cette app ignore. Appuyer pour parler enregistre tant que vous le maintenez ; le mode bascule démarre et s'arrête d'un clic."
+          }
+        }
+      }
+    },
     "%@ to stop": {
       "extractionState": "manual",
       "localizations": {
@@ -3401,6 +3424,52 @@
           "stringUnit": {
             "state": "translated",
             "value": "Intégrée"
+          }
+        }
+      }
+    },
+    "Click a mouse button…": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Klicke eine Maustaste…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Haz clic con un botón del ratón…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cliquez sur un bouton de la souris…"
+          }
+        }
+      }
+    },
+    "Click the middle button or a side button (4 to 10) to dictate with it. Left and right click can't be used.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Klicke die mittlere Taste oder eine Seitentaste (4 bis 10), um damit zu diktieren. Links- und Rechtsklick sind nicht möglich."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Haz clic con el botón central o un botón lateral (4 a 10) para dictar con él. No se pueden usar el clic izquierdo ni el derecho."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cliquez sur le bouton central ou un bouton latéral (4 à 10) pour dicter avec. Les clics gauche et droit ne peuvent pas être utilisés."
           }
         }
       }
@@ -12352,6 +12421,29 @@
         }
       }
     },
+    "Middle Click": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mittelklick"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clic central"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clic central"
+          }
+        }
+      }
+    },
     "Min RTF": {
       "extractionState": "manual",
       "localizations": {
@@ -12670,6 +12762,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Texte plus précis, avec une courte attente après l'arrêt."
+          }
+        }
+      }
+    },
+    "Mouse Button %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maustaste %lld"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Botón del ratón %lld"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bouton de souris %lld"
           }
         }
       }
@@ -14100,6 +14215,29 @@
         }
       }
     },
+    "Open Login Items Settings": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anmeldeobjekte-Einstellungen öffnen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir ajustes de Ítems de inicio"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir les réglages d'ouverture"
+          }
+        }
+      }
+    },
     "Open Microphone Settings": {
       "extractionState": "manual",
       "localizations": {
@@ -14786,6 +14924,52 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pause"
+          }
+        }
+      }
+    },
+    "Pause Media While Recording": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Medien während der Aufnahme pausieren"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pausar contenido al grabar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mettre les médias en pause pendant l'enregistrement"
+          }
+        }
+      }
+    },
+    "Pause music or video when you start dictating and resume it when you stop. Only media Whispera paused is resumed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pausiert Musik oder Videos, sobald du mit dem Diktieren beginnst, und setzt sie danach fort. Fortgesetzt wird nur, was Whispera pausiert hat."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pausa la música o el vídeo al empezar a dictar y lo reanuda al terminar. Solo se reanuda lo que Whispera pausó."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Met la musique ou la vidéo en pause quand vous commencez à dicter et la reprend quand vous arrêtez. Seul ce que Whispera a mis en pause reprend."
           }
         }
       }
@@ -21184,6 +21368,29 @@
         }
       }
     },
+    "System hotkeys cannot bind %@, so the event monitor is used.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Systemkurzbefehle können %@ nicht belegen, daher wird der Ereignismonitor verwendet."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los atajos del sistema no pueden usar %@, así que se usa el monitor de eventos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les raccourcis système ne peuvent pas utiliser %@ ; le moniteur d'événements est donc utilisé."
+          }
+        }
+      }
+    },
     "System Output": {
       "extractionState": "manual",
       "localizations": {
@@ -24795,6 +25002,29 @@
         }
       }
     },
+    "Use Mouse Button…": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maustaste verwenden…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar botón del ratón…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utiliser un bouton de souris…"
+          }
+        }
+      }
+    },
     "Use Script": {
       "extractionState": "manual",
       "localizations": {
@@ -25642,6 +25872,52 @@
           "stringUnit": {
             "state": "translated",
             "value": "Transcription vocale propulsée par Whisper pour macOS"
+          }
+        }
+      }
+    },
+    "Whispera couldn't change Launch at Login: %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Whispera konnte „Beim Anmelden öffnen“ nicht ändern: %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Whispera no pudo cambiar Abrir al iniciar sesión: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Whispera n'a pas pu modifier Ouvrir à la connexion : %@"
+          }
+        }
+      }
+    },
+    "Whispera opens at login once you allow it in System Settings > General > Login Items.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Whispera wird beim Anmelden geöffnet, sobald du es unter Systemeinstellungen > Allgemein > Anmeldeobjekte erlaubst."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Whispera se abrirá al iniciar sesión cuando lo permitas en Ajustes del Sistema > General > Ítems de inicio."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Whispera s'ouvrira à la connexion une fois autorisé dans Réglages Système > Général > Ouverture."
           }
         }
       }

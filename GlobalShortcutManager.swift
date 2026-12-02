@@ -11,6 +11,8 @@ class GlobalShortcutManager: ObservableObject {
 	private var modifierGlobalMonitor: Any?
 	private var modifierLocalMonitor: Any?
 	private var modifierMachine: ModifierOnlyShortcutMachine?
+	private var mouseGlobalMonitor: Any?
+	private var mouseLocalMonitor: Any?
 	/// The capture the current single-key press started, the only one its cancel may discard.
 	@MainActor private var modifierPressSession: Int?
 	private var audioManager: AudioManager?
@@ -148,7 +150,8 @@ class GlobalShortcutManager: ObservableObject {
 			logger.error("Go to System Settings > Privacy & Security > Accessibility")
 			logger.error("Add Whispera to the list and enable it")
 		} else if activeBackend == .eventMonitor
-			&& ((globalMonitor == nil && modifierGlobalMonitor == nil) || fileSelectionGlobalMonitor == nil)
+			&& ((globalMonitor == nil && modifierGlobalMonitor == nil && mouseGlobalMonitor == nil)
+				|| fileSelectionGlobalMonitor == nil)
 		{
 			logger.error("PROBLEM: Some global monitors not set up despite having permissions")
 			setupShortcut()
@@ -177,6 +180,7 @@ class GlobalShortcutManager: ObservableObject {
 			logger.info("Removed old file selection local monitor")
 		}
 		removeModifierMonitors()
+		removeMouseMonitors()
 		CarbonHotKeyCenter.shared.unregisterAll()
 		// A release in flight is lost when the monitors or hotkeys are replaced
 		Task { @MainActor [weak self] in
@@ -189,6 +193,10 @@ class GlobalShortcutManager: ObservableObject {
 
 		if let modifierKey = ModifierOnlyShortcut(stored: currentShortcut) {
 			installModifierOnlyShortcut(modifierKey)
+			return
+		}
+		if let mouseTrigger = MouseButtonTrigger(stored: currentShortcut) {
+			installMouseButtonShortcut(mouseTrigger)
 			return
 		}
 
@@ -339,6 +347,57 @@ class GlobalShortcutManager: ObservableObject {
 		installFileSelectionMonitors(modifiers: fileModifiers, keyCode: fileKeyCode)
 		logger.info(
 			"Modifier monitors installed - Global: \(modifierGlobalMonitor != nil), Local: \(modifierLocalMonitor != nil)")
+	}
+
+	/// Mouse buttons are not keys, so neither Carbon hotkeys nor the secure input fallback can
+	/// bind them. NSEvent monitors only observe: the click also reaches the app under the pointer.
+	private func installMouseButtonShortcut(_ trigger: MouseButtonTrigger) {
+		stopSecureInputFallback()
+		publishBackend(
+			active: .eventMonitor,
+			message: requestedBackend == .carbon
+				? String(
+					localized: "System hotkeys cannot bind \(trigger.displayName), so the event monitor is used.")
+				: nil)
+		logger.info("Installing mouse button dictation trigger for \(trigger.storedValue)")
+		mouseGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.otherMouseDown, .otherMouseUp]) {
+			[weak self] event in
+			self?.handleMouseEvent(event, trigger: trigger)
+		}
+		mouseLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: [.otherMouseDown, .otherMouseUp]) {
+			[weak self] event in
+			self?.handleMouseEvent(event, trigger: trigger)
+			return event
+		}
+		let (fileModifiers, fileKeyCode) = parseShortcut(
+			fileSelectionShortcut, fallback: ShortcutDefaults.fileSelection,
+			defaultsKey: ShortcutDefaults.fileSelectionKey)
+		installFileSelectionMonitors(modifiers: fileModifiers, keyCode: fileKeyCode)
+		logger.info(
+			"Mouse monitors installed - Global: \(mouseGlobalMonitor != nil), Local: \(mouseLocalMonitor != nil)")
+	}
+
+	private func handleMouseEvent(_ event: NSEvent, trigger: MouseButtonTrigger) {
+		switch trigger.edge(eventType: event.type, buttonNumber: event.buttonNumber) {
+		case .press:
+			logger.info("Mouse button dictation trigger pressed")
+			handleTextHotKey(isRepeat: false)
+		case .release:
+			handleTextHotKeyRelease()
+		case nil:
+			break
+		}
+	}
+
+	private func removeMouseMonitors() {
+		if let monitor = mouseGlobalMonitor {
+			NSEvent.removeMonitor(monitor)
+			mouseGlobalMonitor = nil
+		}
+		if let monitor = mouseLocalMonitor {
+			NSEvent.removeMonitor(monitor)
+			mouseLocalMonitor = nil
+		}
 	}
 
 	private func removeModifierMonitors() {
