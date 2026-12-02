@@ -1435,6 +1435,7 @@ extension AudioManager {
 			finishRemoteLiveDictation(engine)
 			return
 		}
+		let elapsed = recordingDuration
 		let finishing = whisperKitTranscriber.stopLiveStream()
 		// The words said after the newest live pass are decoded before the session is complete
 		Task { @MainActor [weak self] in
@@ -1444,6 +1445,10 @@ extension AudioManager {
 				self.postNotice(VoiceActivitySettings.noSpeechNotice)
 			}
 			if !session.text.isEmpty {
+				let speech = session.samples.isEmpty ? elapsed : Double(session.samples.count) / 16000
+				DictationStatsStore.shared.recordDictation(
+					raw: session.text, delivered: nil, speechSeconds: speech,
+					context: self.currentAppContext, style: nil, secureInput: SecureDictation.isSecureInputActive)
 				self.recordHistory(
 					text: session.text,
 					audio: session.samples.isEmpty ? nil : .samples(session.samples, sampleRate: 16000),
@@ -1457,6 +1462,8 @@ extension AudioManager {
 	/// processor and secure-input rules as a text-mode dictation.
 	private func finishRemoteLiveDictation(_ engine: SpeechTranscribing) {
 		isTranscribing = true
+		// Read before the timer resets; a remote stream keeps no audio to measure
+		let elapsed = recordingDuration
 		Task { @MainActor [weak self] in
 			let draft = await engine.stopStreaming()
 			// The two-pass finalizer, when the engine retained audio for one. It
@@ -1479,6 +1486,9 @@ extension AudioManager {
 			if let toPaste = processed?.text, !toPaste.isEmpty {
 				self.pasteToFocusedApp(toPaste, concealed: policy.concealClipboard)
 			}
+			DictationStatsStore.shared.recordDictation(
+				raw: text, delivered: processed?.text, speechSeconds: elapsed, context: self.currentAppContext,
+				style: processed?.history?.style, secureInput: secure)
 			if policy.saveToHistory {
 				self.recordHistory(
 					text: text, audio: nil, source: .liveDictation, postProcessing: processed?.history)
@@ -1675,6 +1685,11 @@ extension AudioManager {
 			if session.mode == .text, let toPaste = processed?.text {
 				pasteToFocusedApp(toPaste, concealed: policy.concealClipboard)
 			}
+			// Before history, which may move the recording file away
+			DictationStatsStore.shared.recordDictation(
+				raw: rawTranscription, delivered: processed?.text,
+				speechSeconds: TranscriptionHistoryStore.duration(of: historyAudio), context: session.appContext,
+				style: processed?.history?.style, secureInput: policy.concealClipboard)
 			// After the paste so saving the recording never delays the text
 			if policy.saveToHistory {
 				recordHistory(text: rawTranscription, audio: historyAudio, postProcessing: processed?.history)

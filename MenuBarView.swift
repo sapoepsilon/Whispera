@@ -190,6 +190,17 @@ struct MenuBarView: View {
 					.buttonStyle(SecondaryButtonStyle())
 					.accessibilityIdentifier("menuBarHistoryButton")
 
+					Button {
+						NotificationCenter.default.post(
+							name: .openSettingsRequested, object: nil,
+							userInfo: SettingsRouting.userInfo(destination: .insights))
+					} label: {
+						Label("Insights", systemImage: "chart.bar.xaxis")
+							.frame(maxWidth: .infinity)
+					}
+					.buttonStyle(SecondaryButtonStyle())
+					.accessibilityIdentifier("menuBarInsightsButton")
+
 					Button(action: copyLastTranscript) {
 						Label("Copy Last", systemImage: "doc.on.doc")
 							.frame(maxWidth: .infinity)

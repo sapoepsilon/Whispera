@@ -11,6 +11,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 	case liveTranscription
 	case fileTranscription
 	case history
+	case insights
 	case automation
 	case benchmark
 	case debug
@@ -28,6 +29,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 		case .liveTranscription: return String(localized: "Live Transcription", bundle: bundle)
 		case .fileTranscription: return String(localized: "File Transcription", bundle: bundle)
 		case .history: return String(localized: "History", bundle: bundle)
+		case .insights: return String(localized: "Insights", bundle: bundle)
 		case .automation: return String(localized: "Automation", bundle: bundle)
 		case .benchmark: return String(localized: "Benchmark", bundle: bundle)
 		case .debug: return String(localized: "Debug", bundle: bundle)
@@ -45,6 +47,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 		case .liveTranscription: return "waveform"
 		case .fileTranscription: return "doc.on.doc"
 		case .history: return "clock.arrow.circlepath"
+		case .insights: return "chart.bar.xaxis"
 		case .automation: return "bolt.horizontal"
 		case .benchmark: return "speedometer"
 		case .debug: return "ladybug"
@@ -56,7 +59,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 	var sidebarGroup: Int {
 		switch self {
 		case .general, .servers, .account: return 0
-		case .recipes, .textInsertion, .liveTranscription, .fileTranscription, .history: return 1
+		case .recipes, .textInsertion, .liveTranscription, .fileTranscription, .history, .insights: return 1
 		case .storage, .automation, .benchmark, .debug: return 2
 		}
 	}
@@ -70,6 +73,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 		case .storage, .automation: return .orange
 		case .liveTranscription: return .red
 		case .history: return .green
+		case .insights: return .teal
 		case .benchmark: return .pink
 		}
 	}
@@ -92,6 +96,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 			case .liveTranscription: ["Live Transcription Mode"]
 			case .fileTranscription: ["YouTube", "Transcription Options"]
 			case .history: ["Save transcription history", "Save recordings"]
+			case .insights: ["Streak", "Words per minute", "Time saved"]
 			case .automation: ["Remote Control", "Launchers", "Command Line"]
 			case .benchmark: ["RTF Benchmark"]
 			case .debug: ["Logging"]

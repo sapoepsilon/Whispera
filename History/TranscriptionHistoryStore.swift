@@ -723,7 +723,7 @@ final class TranscriptionHistoryStore {
 		try? FileManager.default.removeItem(at: audioDirectory.appendingPathComponent(name))
 	}
 
-	private static func duration(of audio: TranscriptionHistoryAudio) -> TimeInterval {
+	static func duration(of audio: TranscriptionHistoryAudio) -> TimeInterval {
 		switch audio {
 		case .samples(let samples, let sampleRate):
 			return sampleRate > 0 ? Double(samples.count) / Double(sampleRate) : 0
