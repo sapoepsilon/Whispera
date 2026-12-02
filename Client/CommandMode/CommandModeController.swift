@@ -210,12 +210,39 @@ final class CommandModeController {
 			presentNoServerAlert()
 			return
 		}
+		guard !SecureDictation.isSecureInputActive else {
+			logger.info("Command Mode: Secure Input is on; not starting a command")
+			audioManager.postNotice(Self.secureInputNotice, notifyWhenHidden: true)
+			return
+		}
 		if isRunning { cancel() }
-		let context = FrontmostAppContext.capture()
-		armed = ArmedCommand(context: context, selection: Task { @MainActor in await SelectionCapture.capture() })
-		phase = .listening
+		arm(
+			context: FrontmostAppContext.capture(),
+			selection: Task { @MainActor in await SelectionCapture.capture() })
 		logger.info("Command Mode: listening for an instruction")
 		audioManager.startRecordingSession(forceTextMode: true)
+	}
+
+	/// The next finished dictation is this command's instruction.
+	func arm(context: DictationAppContext, selection: Task<CapturedSelection, Never>) {
+		armed = ArmedCommand(context: context, selection: selection)
+		phase = .listening
+	}
+
+	static let secureInputNotice = String(
+		localized: "Command cancelled: Secure Input is on, so nothing was typed or sent to the LLM.")
+
+	/// Called for a dictation that finished while Secure Input is on, which never reaches the
+	/// dictation processor. True when it was a Command recording: the spoken instruction must
+	/// not be pasted into the secure field, so the command is dropped with a notice instead.
+	func abandonArmedCommandUnderSecureInput() -> Bool {
+		guard let armed else { return false }
+		armed.selection.cancel()
+		self.armed = nil
+		if phase == .listening { phase = .idle }
+		logger.info("Command Mode: Secure Input came on during the command; cancelled without pasting")
+		audioManager?.postNotice(Self.secureInputNotice, notifyWhenHidden: true)
+		return true
 	}
 
 	// MARK: - Dictation hook

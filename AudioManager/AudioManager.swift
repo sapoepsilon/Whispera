@@ -276,6 +276,12 @@ final class AudioManager: NSObject {
 	@ObservationIgnored
 	var dictationProcessor: ((String, Bool, DictationAppContext?) async -> DictationResult?)?
 
+	/// Asked about a text-mode dictation that finished under Secure Input, which skips the
+	/// processor. True means it was a Command Mode instruction that was dropped, so nothing
+	/// may be pasted.
+	@ObservationIgnored
+	var abandonsSecureInputCommand: (@MainActor () -> Bool)?
+
 	/// The app that was frontmost when the latest session started; per-app styles format for it.
 	@ObservationIgnored
 	private(set) var currentAppContext: DictationAppContext?
@@ -1765,6 +1771,9 @@ extension AudioManager {
 		_ transcription: String, mode: RecordingMode, secureInput: Bool, cleanUp: Bool,
 		context: DictationAppContext?
 	) async -> DictationResult? {
+		if mode == .text, secureInput, abandonsSecureInputCommand?() == true {
+			return nil
+		}
 		guard mode == .text, !secureInput else {
 			return DictationResult(text: transcription, history: nil)
 		}

@@ -209,6 +209,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopoverD
 				commandMode.noteDictation(result?.text)
 				return result
 			}
+			audioManager.abandonsSecureInputCommand = { commandMode.abandonArmedCommandUnderSecureInput() }
 			commandMode.attach(audioManager: audioManager)
 			shortcutManager = GlobalShortcutManager()
 			fileTranscriptionManager = FileTranscriptionManager()

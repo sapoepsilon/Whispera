@@ -347,4 +347,25 @@ struct CommandModeControllerDictationTests {
 		#expect(client.calls.isEmpty)
 		#expect(controller.pendingAlert == .noServer)
 	}
+
+	@Test func commandUnderSecureInputIsDroppedNotPasted() async {
+		let defaults = isolatedDefaults()
+		CommandModeSettings(defaults: defaults).isEnabled = true
+		let client = MockLLMClient(.success("x"))
+		let controller = CommandModeController(
+			settings: CommandModeSettings(defaults: defaults),
+			transformStore: CommandTransformStore(defaults: defaults),
+			engine: CommandEngine(client: client), isServerConfigured: { true }, openSettings: { _ in })
+		#expect(!controller.abandonArmedCommandUnderSecureInput())
+		controller.arm(
+			context: DictationAppContext(bundleID: "com.example.app", platform: .mac),
+			selection: Task { CapturedSelection(text: nil, isEditable: true) })
+		#expect(controller.phase == .listening)
+		#expect(controller.abandonArmedCommandUnderSecureInput())
+		#expect(controller.phase == .idle)
+		// The next ordinary dictation is not taken for the dropped command
+		let handled = await controller.handleDictation("Just a normal sentence.", context: nil)
+		#expect(!handled)
+		#expect(client.calls.isEmpty)
+	}
 }
