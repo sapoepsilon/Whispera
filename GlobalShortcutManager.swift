@@ -24,7 +24,7 @@ class GlobalShortcutManager: ObservableObject {
 	private var isPollingForAccessibility = false
 	private let logger = AppLogger.shared.general
 	@MainActor private var cancelMonitor: CancelShortcutMonitor?
-	@MainActor private var activation = ActivationStateMachine(
+	@MainActor private var activation = LatchingActivation(
 		mode: .toggle, holdThreshold: TimeInterval(RecordingControlSettings.defaultHoldThresholdMs) / 1000)
 	private var recordingStateObserver: NSObjectProtocol?
 	private var defaultsObserver: DefaultsKeyObserver?
@@ -89,6 +89,7 @@ class GlobalShortcutManager: ObservableObject {
 		self.audioManager = manager
 		logger.info("AudioManager set, checking accessibility status...")
 		cleanUpShortcutMonitor.attach(audioManager: manager)
+		Task { @MainActor in HandsFreeCoordinator.shared.attach(audioManager: manager) }
 		checkAccessibilityStatus()
 		observeRecordingStateForCancel()
 	}
@@ -185,6 +186,7 @@ class GlobalShortcutManager: ObservableObject {
 			self?.modifierPressSession = nil
 		}
 		cleanUpShortcutMonitor.reinstall()
+		Task { @MainActor in HandsFreeCoordinator.shared.reinstallShortcuts() }
 		monitorsKeyRelease = RecordingControlSettings().activationMode.needsKeyRelease
 
 		if let modifierKey = ModifierOnlyShortcut(stored: currentShortcut) {
@@ -364,7 +366,7 @@ class GlobalShortcutManager: ObservableObject {
 		guard var machine = modifierMachine, let audioManager else { return }
 		let steps = machine.handle(
 			input, recorderListening: ShortcutRecorderGate.shared.isRecording,
-			mode: RecordingControlSettings().activationMode, isSessionActive: audioManager.isSessionActive)
+			mode: RecordingControlSettings().activationMode, isSessionActive: audioManager.isSessionActive, at: at)
 		modifierMachine = machine
 		runModifierSteps(steps, at: at, on: audioManager)
 	}
@@ -387,6 +389,8 @@ class GlobalShortcutManager: ObservableObject {
 					audioManager.cancelCapture(sessionID: session)
 				}
 				modifierPressSession = nil
+			case .latch:
+				perform(activation.latch(), on: audioManager)
 			case .scheduleStart(let press, let delay):
 				Task { @MainActor [weak self] in
 					try? await Task.sleep(for: .seconds(delay))
@@ -576,7 +580,18 @@ class GlobalShortcutManager: ObservableObject {
 	}
 
 	@MainActor
-	private func perform(_ action: ActivationAction, on audioManager: AudioManager) {
+	private func perform(_ action: HandsFreeAction, on audioManager: AudioManager) {
+		if case .stopAfter(let delay, let token) = action {
+			// A short press may be the first half of a double tap, so its stop waits for the window
+			Task { @MainActor [weak self] in
+				try? await Task.sleep(for: .seconds(delay))
+				guard let self, let audioManager = self.audioManager else { return }
+				let action = self.activation.deferredStopElapsed(
+					token: token, isSessionActive: audioManager.isSessionActive)
+				self.perform(action, on: audioManager)
+			}
+			return
+		}
 		guard action != .none else { return }
 		if UserDefaults.standard.bool(forKey: "shortcutHapticFeedback") {
 			NSHapticFeedbackManager.defaultPerformer
@@ -587,7 +602,10 @@ class GlobalShortcutManager: ObservableObject {
 			audioManager.startRecordingSession()
 		case .stop:
 			audioManager.requestStop()
-		case .none:
+		case .latch:
+			logger.info("Dictation shortcut double-tapped; recording locked hands-free")
+			HandsFreeCoordinator.shared.lock()
+		case .stopAfter, .none:
 			break
 		}
 	}

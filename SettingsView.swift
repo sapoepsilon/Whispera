@@ -529,6 +529,7 @@ struct SettingsView: View {
 							))
 					}
 					ModifierOnlyShortcutNotes(shortcut: globalShortcut)
+				ActionShortcutsSettingsRows()
 
 					SecureInputSettingsRows()
 
