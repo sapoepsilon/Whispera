@@ -530,6 +530,13 @@ struct SettingsView: View {
 					}
 					ModifierOnlyShortcutNotes(shortcut: globalShortcut)
 
+					SettingRow(
+						"Scratchpad Shortcut",
+						description: "Shows or hides the Scratchpad for quick voice notes."
+					) {
+						ScratchpadShortcutRecorder()
+					}
+
 					SecureInputSettingsRows()
 
 					SettingRow("Sound Feedback") {

@@ -199,6 +199,23 @@ struct MenuBarView: View {
 					.accessibilityIdentifier("menuBarCopyLastButton")
 				}
 
+				Button {
+					ScratchpadWindowController.shared.show()
+				} label: {
+					Label("Scratchpad", systemImage: "note.text")
+						.frame(maxWidth: .infinity)
+				}
+				.buttonStyle(SecondaryButtonStyle())
+				.help("Quick voice notes")
+				.contextMenu {
+					Button("New Note from Last Dictation") {
+						if !ScratchpadWindowController.shared.newNoteFromLastDictation() {
+							toastCenter.show(String(localized: "No transcript yet"), type: .error)
+						}
+					}
+				}
+				.accessibilityIdentifier("menuBarScratchpadButton")
+
 				CancelledRecordingsSection(audioManager: audioManager)
 
 				// Single compact lane for the file journey: Drop (the whole popover is
