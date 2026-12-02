@@ -338,13 +338,15 @@ final class AudioManager: NSObject {
 		}
 	}
 
-	func startRecordingSession(postProcess: Bool = false) {
+	/// `forceTextMode` is for a Command Mode instruction, which must reach the dictation
+	/// processor whole instead of being typed live.
+	func startRecordingSession(postProcess: Bool = false, forceTextMode: Bool = false) {
 		guard !isSessionActive else { return }
 		pendingStopAfterStart = false
 		// Clean up rewrites the whole transcript, so a session that asks for it runs in text mode.
 		let cleanUp = postProcess && CleanUpSettings().isOnRequestEnabled
 		let mode: RecordingMode =
-			enableStreaming && whisperKitTranscriber.supportsLiveTranscription && !cleanUp
+			enableStreaming && whisperKitTranscriber.supportsLiveTranscription && !cleanUp && !forceTextMode
 			? .liveTranscription : .text
 		currentRecordingMode = mode
 		// At start, not at paste: by paste time the user may have switched apps.

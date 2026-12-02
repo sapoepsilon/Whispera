@@ -77,6 +77,8 @@ struct RecipesView: View {
 				Text("Clean up")
 			}
 
+			CommandModeSettingsSection()
+
 			Section {
 				if store.recipes.isEmpty {
 					Text("A recipe runs an AI step on your dictation when you say its trigger phrase.")
