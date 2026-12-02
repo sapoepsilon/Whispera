@@ -308,6 +308,8 @@ struct TranscriptionHistoryView: View {
 					onPlay: { play(entry) },
 					onCopy: { copy(entry.text, id: entry.id) },
 					onCopyOriginal: { copy(entry.transcriptText, id: entry.id) },
+					onPasteOriginal: { pasteOriginal(entry) },
+					onRevertToOriginal: { store.revertToOriginal(entry) },
 					onPostProcess: { reprocess(entry) },
 					onStar: { store.toggleStar(entry) },
 					onRetranscribe: { retranscribe(entry) },
@@ -337,6 +339,16 @@ struct TranscriptionHistoryView: View {
 		Task {
 			try? await Task.sleep(nanoseconds: 1_500_000_000)
 			if copiedID == id { copiedID = nil }
+		}
+	}
+
+	/// Hides Whispera so the app the user was in takes focus again, then pastes there.
+	private func pasteOriginal(_ entry: TranscriptionHistoryEntry) {
+		guard let original = entry.aiEditedOriginal else { return }
+		NSApp.hide(nil)
+		Task { @MainActor in
+			try? await Task.sleep(for: .milliseconds(300))
+			TextInserter.shared.insert(original, context: .finalTranscript)
 		}
 	}
 
@@ -376,6 +388,8 @@ private struct HistoryEntryRow: View {
 	let onPlay: () -> Void
 	let onCopy: () -> Void
 	let onCopyOriginal: () -> Void
+	let onPasteOriginal: () -> Void
+	let onRevertToOriginal: () -> Void
 	let onPostProcess: () -> Void
 	let onStar: () -> Void
 	let onRetranscribe: () -> Void
@@ -427,6 +441,10 @@ private struct HistoryEntryRow: View {
 			Button("Copy", action: onCopy).disabled(entry.text.isEmpty)
 			if entry.rawText != nil {
 				Button("Copy Original Transcript", action: onCopyOriginal)
+			}
+			if entry.aiEditedOriginal != nil {
+				Button("Paste Original Transcript", action: onPasteOriginal)
+				Button("Revert to Original Transcript", action: onRevertToOriginal)
 			}
 			Button(entry.isStarred ? "Unstar" : "Star", action: onStar)
 			Button(entry.didFail ? "Retry" : "Re-transcribe", action: onRetranscribe)

@@ -22,7 +22,9 @@ enum RecipeRunOutcome: Equatable, Sendable {
 @MainActor
 @Observable
 final class DictationCoordinator {
-	static let shared = DictationCoordinator()
+	static let shared = DictationCoordinator(
+		cleanupLevel: { CleanupLevel.current(in: .standard) },
+		llmServerConfigured: { CleanupLevel.llmServerConfigured(in: .standard) })
 
 	private(set) var isRunning = false
 	private(set) var runningRecipeName: String?
@@ -33,6 +35,8 @@ final class DictationCoordinator {
 	private let isEnabled: () -> Bool
 	private let defaultCommandId: () -> String
 	private let styleSettings: () -> AppStyleSettings
+	private let cleanupLevel: () -> CleanupLevel
+	private let llmServerConfigured: () -> Bool
 	private var currentTask: Task<DictationResult?, Never>?
 
 	init(
@@ -41,6 +45,8 @@ final class DictationCoordinator {
 		isEnabled: @escaping () -> Bool = { WhisperaSettings.recipesEnabled },
 		defaultCommandId: @escaping () -> String = { WhisperaSettings.defaultCommandId },
 		styleSettings: @escaping () -> AppStyleSettings = { AppStyleSettingsStore().load() },
+		cleanupLevel: @escaping () -> CleanupLevel = { .light },
+		llmServerConfigured: @escaping () -> Bool = { false },
 		run: @escaping (Recipe, String) async throws -> String = { recipe, input in
 			try await RecipeRouter.shared.run(recipe: recipe, input: input)
 		}
@@ -50,6 +56,8 @@ final class DictationCoordinator {
 		self.isEnabled = isEnabled
 		self.defaultCommandId = defaultCommandId
 		self.styleSettings = styleSettings
+		self.cleanupLevel = cleanupLevel
+		self.llmServerConfigured = llmServerConfigured
 		self.run = run
 	}
 
@@ -65,15 +73,37 @@ final class DictationCoordinator {
 	/// Clean up (its shortcut, or `toggle-post-process`) runs it whatever the
 	/// switch says: that request is the opt-in. Otherwise nothing runs unless
 	/// the user switched recipes on; then a trigger phrase wins over the default.
+	/// Cleanup level Medium runs Clean up when nothing else was picked and an LLM server is set up.
 	private func selectRecipe(for transcription: String, cleanUp: Bool) -> (recipe: Recipe, input: String)? {
-		if cleanUp, let recipe = store.recipes.first(where: CleanUpRecipe.isBuiltIn) {
-			return (recipe, transcription)
+		let builtInCleanUp = store.recipes.first(where: CleanUpRecipe.isBuiltIn)
+		if cleanUp, let builtInCleanUp {
+			return (builtInCleanUp, transcription)
 		}
-		guard isEnabled() else { return nil }
-		if let match = RecipeMatcher.match(text: transcription, recipes: store.recipes) {
-			return (match.recipe, match.remainder)
+		if isEnabled() {
+			if let match = RecipeMatcher.match(text: transcription, recipes: store.recipes) {
+				return (match.recipe, match.remainder)
+			}
+			if let command = defaultCommand() {
+				return (command, transcription)
+			}
 		}
-		return defaultCommand().map { ($0, transcription) }
+		if cleanupLevel().runsLLMCleanUp, llmServerConfigured(), let builtInCleanUp {
+			return (builtInCleanUp, transcription)
+		}
+		return nil
+	}
+
+	/// Chat styles drop the final period (and Very casual the capital) without an LLM. Skipped
+	/// for recipes that do not take app styles, whose output format is the user's own.
+	private func styledText(
+		_ text: String, recipe: Recipe?, context: DictationAppContext?
+	) -> String {
+		guard cleanupLevel().formatsText else { return text }
+		if let recipe, !AppStyleComposer.qualifies(recipe) { return text }
+		let settings = styleSettings()
+		guard settings.enabled else { return text }
+		let category = AppCategoryResolver.category(for: context?.bundleID, settings: settings)
+		return SmartFormatter.applyStyle(text, style: settings.style(for: category))
 	}
 
 	/// Returns the text to paste, or `nil` if nothing should be pasted (empty
@@ -107,7 +137,8 @@ final class DictationCoordinator {
 		}
 
 		guard let selected = selectRecipe(for: transcription, cleanUp: cleanUp) else {
-			return DictationResult(text: transcription, history: nil)
+			return DictationResult(
+				text: styledText(transcription, recipe: nil, context: context), history: nil)
 		}
 		let (selectedRecipe, input) = selected
 		let (recipe, style) = styled(selectedRecipe, context: context)
@@ -123,8 +154,12 @@ final class DictationCoordinator {
 			guard let outcome = await execute(recipe, input: input) else { return nil }
 			let history = HistoryPostProcessing(recipe: recipe, outcome: outcome, context: context, style: style)
 			switch outcome {
-			case .processed(let text): return DictationResult(text: text, history: history)
-			case .failed: return DictationResult(text: transcription, history: history)
+			case .processed(let text):
+				return DictationResult(
+					text: self.styledText(text, recipe: selectedRecipe, context: context), history: history)
+			case .failed:
+				return DictationResult(
+					text: self.styledText(transcription, recipe: nil, context: context), history: history)
 			}
 		}
 		currentTask = task

@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct TextProcessingSettingsSection: View {
-	@AppStorage(TextProcessingSettings.Keys.fillerWordRemovalEnabled) private var fillerWordRemovalEnabled = true
+	@AppStorage(CleanupLevel.defaultsKey) private var cleanupLevelRaw = CleanupLevel.defaultValue.rawValue
 	@AppStorage(TextProcessingSettings.Keys.biasDecodingWithCustomWords) private var biasDecoding =
 		TextProcessingSettings.biasDecodingDefault
 	@AppStorage(TextProcessingSettings.Keys.wordCorrectionThreshold) private var wordCorrectionThreshold =
@@ -39,15 +39,20 @@ struct TextProcessingSettingsSection: View {
 			}
 
 			SettingRow(
-				"Remove Filler Words",
-				description: "Drop um, uh, hmm and repeated stutters, and squeeze extra spaces, in dictation and file transcripts. Dictation also joins line breaks into spaces; file transcripts keep them."
+				"Cleanup Level",
+				description: cleanupLevel.summary
 			) {
-				Toggle("Remove Filler Words", isOn: $fillerWordRemovalEnabled)
-					.labelsHidden()
-					.accessibilityIdentifier("fillerWordRemovalToggle")
+				Picker("Cleanup Level", selection: cleanupLevelBinding) {
+					ForEach(CleanupLevel.allCases) { level in
+						Text(level.displayName).tag(level)
+					}
+				}
+				.labelsHidden()
+				.frame(width: 150, alignment: .trailing)
+				.accessibilityIdentifier("cleanupLevelPicker")
 			}
 
-			if fillerWordRemovalEnabled {
+			if cleanupLevel.removesFillerWords {
 				SettingRow(
 					"Extra Filler Words",
 					description: "Comma-separated words to remove in every language"
@@ -77,6 +82,18 @@ struct TextProcessingSettingsSection: View {
 			}
 		}
 	}
+
+	private var cleanupLevel: CleanupLevel {
+		CleanupLevel(rawValue: cleanupLevelRaw) ?? .defaultValue
+	}
+
+	/// Writes through `CleanupLevel.set` so the filler-word switch file transcripts read follows.
+	private var cleanupLevelBinding: Binding<CleanupLevel> {
+		Binding(
+			get: { cleanupLevel },
+			set: { CleanupLevel.set($0) })
+	}
+
 }
 
 /// The Custom Words list shown in Settings. It follows the stored list instead of caching it,

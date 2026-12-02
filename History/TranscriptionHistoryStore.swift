@@ -275,6 +275,11 @@ final class TranscriptionHistoryStore {
 		save()
 	}
 
+	func revertToOriginal(_ entry: TranscriptionHistoryEntry) {
+		entry.revertToOriginal()
+		save()
+	}
+
 	func delete(_ entry: TranscriptionHistoryEntry) {
 		remove([entry])
 	}

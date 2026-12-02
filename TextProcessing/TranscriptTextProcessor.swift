@@ -40,6 +40,9 @@ struct TextProcessingConfiguration: Equatable {
 	/// File transcripts keep their paragraph structure; dictation is typed into one field, so
 	/// its line breaks are folded into spaces as before.
 	var preservesLineBreaks = false
+	/// Offline dictation formatting (`SmartFormatter`). Off for file transcripts, where
+	/// "period" or "new line" is far more likely to be content than a command.
+	var smartFormattingEnabled = false
 }
 
 /// Post-transcription text pipeline: filler removal, stutter and whitespace cleanup,
@@ -78,6 +81,10 @@ struct TranscriptTextProcessor {
 			let replaced = Self.applyReplacementPairs(result, pairs: configuration.replacementPairs)
 			result = replaced.text
 			usage.merge(replaced.usage, uniquingKeysWith: +)
+		}
+		// After replacements, so a pair's spoken form is matched before "period" or "new line" turn into symbols.
+		if configuration.smartFormattingEnabled {
+			result = SmartFormatter.format(result, language: language)
 		}
 		result = Self.convertChineseScript(
 			result, to: configuration.chineseScript, language: language,

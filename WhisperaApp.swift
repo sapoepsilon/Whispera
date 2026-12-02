@@ -106,6 +106,7 @@ enum StatusMenuAction: String {
 	case checkForUpdates
 	case about
 	case lastMessage
+	case undoLastAIEdit
 	case quit
 }
 
@@ -193,6 +194,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopoverD
 			// After it: Post-Processing turns into the Clean up recipe, and a user
 			// who post-processed every dictation turns recipes on with it.
 			await PostProcessingMigration.migrateIfNeeded(in: .standard, store: RecipeStore.shared)
+			// After both: Clean up on every dictation becomes cleanup level Medium.
+			CleanupLevelMigration.migrateIfNeeded(in: .standard)
 			audioManager = AudioManager()
 			let coordinator = DictationCoordinator.shared
 			let commandMode = CommandModeController.shared
@@ -558,6 +561,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopoverD
 			StatusMenuEntry(action: .about, title: String(localized: "About Whispera"), isEnabled: true),
 			.separator,
 			StatusMenuEntry(action: .lastMessage, title: String(localized: "Last Message"), isEnabled: true),
+			StatusMenuEntry(
+				action: .undoLastAIEdit, title: String(localized: "Undo Last AI Edit"), isEnabled: true),
 			.separator,
 			StatusMenuEntry(action: .quit, title: String(localized: "Quit Whispera"), isEnabled: true),
 		]
@@ -608,9 +613,22 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopoverD
 			showAboutPanel()
 		case .lastMessage:
 			toastCenter.showLastMessage()
+		case .undoLastAIEdit:
+			undoLastAIEdit()
 		case .quit:
 			NSApplication.shared.terminate(nil)
 		}
+	}
+
+	/// Pastes the speech model's own text for the newest dictation a recipe rewrote.
+	@MainActor
+	private func undoLastAIEdit() {
+		guard let original = LastAIEdit.latest(in: TranscriptionHistoryStore.shared.entries) else {
+			toastCenter.show(String(localized: "No AI edit to undo"), type: .error)
+			return
+		}
+		AppLogger.shared.general.info("Pasting the original transcript of the last AI-edited dictation")
+		TextInserter.shared.insert(original, context: .finalTranscript)
 	}
 
 	// Settings open, two tiers. First try the native SwiftUI Settings scene via
