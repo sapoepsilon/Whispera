@@ -29,7 +29,10 @@ enum CleanupLevel: String, CaseIterable, Identifiable, Sendable {
 	var summary: String {
 		switch self {
 		case .none:
-			return String(localized: "Pastes exactly what was heard, filler words included.")
+			return String(
+				localized:
+					"Pastes exactly what was heard, filler words included. Clean up no longer runs as the default command; its shortcut and recipes you trigger by phrase still run."
+			)
 		case .light:
 			return String(
 				localized:

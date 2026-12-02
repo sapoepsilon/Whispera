@@ -81,7 +81,8 @@ final class DictationCoordinator {
 	/// Clean up (its shortcut, or `toggle-post-process`) runs it whatever the
 	/// switch says: that request is the opt-in. Otherwise nothing runs unless
 	/// the user switched recipes on; then a trigger phrase wins over the default.
-	/// Cleanup level Medium runs Clean up when nothing else was picked and an LLM server is set up.
+	/// Cleanup level Medium runs Clean up when nothing else was picked and an LLM server is set up;
+	/// level None skips Clean up as the default command, since it asks for the raw text.
 	private func selectRecipe(for transcription: String, cleanUp: Bool) -> (recipe: Recipe, input: String)? {
 		let builtInCleanUp = store.recipes.first(where: CleanUpRecipe.isBuiltIn)
 		if cleanUp, let builtInCleanUp {
@@ -92,6 +93,9 @@ final class DictationCoordinator {
 				return (match.recipe, match.remainder)
 			}
 			if let command = defaultCommand() {
+				if cleanupLevel() == .none, CleanUpRecipe.isBuiltIn(command) {
+					return nil
+				}
 				return (command, transcription)
 			}
 		}

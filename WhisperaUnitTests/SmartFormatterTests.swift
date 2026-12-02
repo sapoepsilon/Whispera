@@ -291,15 +291,17 @@ struct CleanupLevelCoordinatorTests {
 	}
 
 	private func makeCoordinator(
-		level: CleanupLevel, llm: Bool, styles: AppStyleSettings = .defaults, runs: Runs
+		level: CleanupLevel, llm: Bool, styles: AppStyleSettings = .defaults, runs: Runs,
+		recipesEnabled: Bool = false, defaultCommandId: String = ""
 	) async -> DictationCoordinator {
 		let url = FileManager.default.temporaryDirectory.appendingPathComponent("recipes-\(UUID().uuidString).json")
 		let store = RecipeStore(fileURL: url)
 		await store.create(CleanUpRecipe.make())
 		let name = "CleanupLevelCoordinatorTests-\(UUID().uuidString)"
 		return DictationCoordinator(
-			store: store, health: RecipeRunHealth(defaults: UserDefaults(suiteName: name)!), isEnabled: { false },
-			defaultCommandId: { "" }, styleSettings: { styles }, cleanupLevel: { level },
+			store: store, health: RecipeRunHealth(defaults: UserDefaults(suiteName: name)!),
+			isEnabled: { recipesEnabled }, defaultCommandId: { defaultCommandId }, styleSettings: { styles },
+			cleanupLevel: { level },
 			llmServerConfigured: { llm }
 		) { recipe, input in
 			runs.append(recipe.id)
@@ -322,6 +324,24 @@ struct CleanupLevelCoordinatorTests {
 		let result = await coordinator.processDictation("hello", cleanUp: false)
 		#expect(runs.recipeIds.isEmpty)
 		#expect(result?.text == "hello")
+	}
+
+	@Test func noneSkipsCleanUpAsTheDefaultCommand() async {
+		let runs = Runs()
+		let coordinator = await makeCoordinator(
+			level: .none, llm: true, runs: runs, recipesEnabled: true, defaultCommandId: CleanUpRecipe.id)
+		let result = await coordinator.processDictation("um hello", cleanUp: false)
+		#expect(runs.recipeIds.isEmpty)
+		#expect(result?.text == "um hello")
+	}
+
+	@Test func noneStillRunsTheCleanUpShortcut() async {
+		let runs = Runs()
+		let coordinator = await makeCoordinator(
+			level: .none, llm: true, runs: runs, recipesEnabled: true, defaultCommandId: CleanUpRecipe.id)
+		let result = await coordinator.processDictation("hello", cleanUp: true)
+		#expect(runs.recipeIds == [CleanUpRecipe.id])
+		#expect(result?.text == "Cleaned: hello.")
 	}
 
 	@Test func lightNeverCallsTheLLM() async {
