@@ -40,6 +40,10 @@ struct PillLayout: Equatable {
 	/// tint. Distinct from `actionIcon != noActionGlyph` so the tint has one
 	/// authority rather than a glyph comparison.
 	var actionArmed: Bool
+	/// A hands-free recording: it keeps going without the shortcut held.
+	var handsFreeLocked = false
+	/// The session time limit is near.
+	var limitWarning: String?
 
 	/// Dynamic-Type scale factor applied to the pill's fixed height so larger
 	/// text sizes grow the pill instead of clipping it.
@@ -67,6 +71,7 @@ struct ListeningView: View {
 	@State private var showCancel = false
 	@State private var deviceManager = AudioDeviceManager.shared
 	@State private var recipeStore = RecipeStore.shared
+	@State private var handsFree = HandsFreeCoordinator.shared
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 	@Environment(\.dynamicTypeSize) private var dynamicTypeSize
 	@AppStorage("selectedAudioInputDeviceUID") private var selectedUID = AudioDeviceManager.systemDefaultUID
@@ -161,7 +166,9 @@ struct ListeningView: View {
 			actionIcon: ListeningPostAction.glyph(
 				defaultCommandId: defaultCommandId, recipes: recipeStore.recipes),
 			actionArmed: ListeningPostAction.isArmed(
-				defaultCommandId: defaultCommandId, recipes: recipeStore.recipes)
+				defaultCommandId: defaultCommandId, recipes: recipeStore.recipes),
+			handsFreeLocked: layoutPhaseIsRecording && handsFree.isLocked,
+			limitWarning: layoutPhaseIsRecording ? handsFree.limitWarning : nil
 		)
 	}
 
@@ -215,6 +222,22 @@ struct ListeningView: View {
 
 			if layout.phase == .recording {
 				AudioMeterView(levels: audioManager.audioLevels)
+
+				if layout.handsFreeLocked {
+					Image(systemName: "lock.fill")
+						.font(.system(size: 10))
+						.foregroundColor(.secondary)
+						.help("Hands-free: recording continues until you press the shortcut again")
+						.accessibilityLabel("Hands-free recording")
+				}
+
+				if let warning = layout.limitWarning {
+					Text(warning)
+						.font(.system(.caption2, design: .rounded))
+						.foregroundColor(.orange)
+						.lineLimit(1)
+						.help("Dictations stop after 20 minutes; what you said is still transcribed")
+				}
 
 				if let pillText = layout.modelNotice, let notice = whisperKit.modelSwitchNotice {
 					Text(pillText)

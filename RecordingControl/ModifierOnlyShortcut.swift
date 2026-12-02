@@ -203,6 +203,8 @@ struct ModifierOnlyPressRouter {
 		case cancelSession
 		/// Call `startDelayElapsed(press:isSessionActive:)` after `delay` to learn whether to start.
 		case scheduleStart(press: Int, delay: TimeInterval)
+		/// The press is the second of a double tap: the recording it starts stays on hands-free.
+		case latch
 	}
 
 	private var deferredToRelease = false
@@ -210,13 +212,27 @@ struct ModifierOnlyPressRouter {
 	private var pendingStart: Int?
 	private var pressMode: ActivationMode = .toggle
 	private var pressCount = 0
+	/// When a Push to Talk tap too short to start anything was released, so a second press
+	/// soon after can start a hands-free recording.
+	private var lastQuickTapAt: Date?
 
 	var isStartPending: Bool { pendingStart != nil }
 
-	mutating func pressed(mode: ActivationMode, isSessionActive: Bool, startDelay: TimeInterval = 0) -> [Step] {
+	/// `at` is only needed for the double-tap lock; without it a quick second tap is an ordinary press.
+	mutating func pressed(
+		mode: ActivationMode, isSessionActive: Bool, startDelay: TimeInterval = 0, at: Date? = nil
+	) -> [Step] {
 		reset()
 		pressCount += 1
 		pressMode = mode
+		let quickTap = lastQuickTapAt
+		lastQuickTapAt = nil
+		if mode == .pushToTalk, !isSessionActive, let at, let quickTap,
+			at.timeIntervalSince(quickTap) <= LatchingActivation.doubleTapWindow
+		{
+			startedOnPress = true
+			return [.keyDown, .latch]
+		}
 		if isSessionActive || mode == .toggle {
 			deferredToRelease = true
 			return []
@@ -239,13 +255,14 @@ struct ModifierOnlyPressRouter {
 		return [.keyDown]
 	}
 
-	mutating func released() -> [Step] {
+	mutating func released(at: Date? = nil) -> [Step] {
 		defer { reset() }
 		if startedOnPress { return [.keyUp] }
 		if deferredToRelease { return [.keyDown, .keyUp] }
 		// A tap shorter than the start delay: Hold or Toggle treats a tap as "start and keep
 		// recording", while Push to Talk would only record a blip, so it does nothing.
 		if pendingStart != nil, pressMode == .holdOrToggle { return [.keyDown, .keyUp] }
+		if pendingStart != nil, pressMode == .pushToTalk { lastQuickTapAt = at }
 		return []
 	}
 
@@ -278,7 +295,7 @@ struct ModifierOnlyShortcutMachine {
 	/// and session state are read only for a press, since every keystroke in every app lands here.
 	mutating func handle(
 		_ input: ModifierOnlyInput, recorderListening: Bool, mode: @autoclosure () -> ActivationMode,
-		isSessionActive: @autoclosure () -> Bool
+		isSessionActive: @autoclosure () -> Bool, at: Date? = nil
 	) -> [ModifierOnlyPressRouter.Step] {
 		if recorderListening {
 			reset()
@@ -286,9 +303,10 @@ struct ModifierOnlyShortcutMachine {
 		}
 		switch tracker.handle(input) {
 		case .pressed:
-			return router.pressed(mode: mode(), isSessionActive: isSessionActive(), startDelay: key.holdStartDelay)
+			return router.pressed(
+				mode: mode(), isSessionActive: isSessionActive(), startDelay: key.holdStartDelay, at: at)
 		case .released:
-			return router.released()
+			return router.released(at: at)
 		case .interrupted:
 			return router.interrupted()
 		case .none:

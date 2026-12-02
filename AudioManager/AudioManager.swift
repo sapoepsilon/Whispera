@@ -1794,6 +1794,10 @@ extension AudioManager {
 		FeedbackSoundPlayer.shared.play(start: start)
 	}
 	fileprivate func pasteToFocusedApp(_ text: String, concealed: Bool = false) {
+		if NoFocusedFieldFallback.copyIfNoTextField(text, concealed: concealed) {
+			postNotice(NoFocusedFieldFallback.notice, notifyWhenHidden: true)
+			return
+		}
 		// read before the paste moves the caret; observers use it as the
 		// destination for the dictation particle flight
 		let caret = MagnetField.caretRect()
