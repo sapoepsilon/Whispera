@@ -20,9 +20,10 @@ enum CleanupLevel: String, CaseIterable, Identifiable, Sendable {
 
 	var displayName: String {
 		switch self {
-		case .none: return String(localized: "None")
-		case .light: return String(localized: "Light")
-		case .medium: return String(localized: "Medium")
+		// Own keys: "Light" alone is already the appearance theme in the catalog
+		case .none: return String(localized: "cleanupLevel.none", defaultValue: "None")
+		case .light: return String(localized: "cleanupLevel.light", defaultValue: "Light")
+		case .medium: return String(localized: "cleanupLevel.medium", defaultValue: "Medium")
 		}
 	}
 
