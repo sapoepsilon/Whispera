@@ -15,7 +15,7 @@ struct SettingsPaneTests {
 	@Test func debugModeShowsEveryPaneInTheOldTabOrder() {
 		#expect(
 			SettingsPane.visible(debugModeEnabled: true) == [
-				.general, .servers, .account, .recipes, .textInsertion, .storage, .liveTranscription, .fileTranscription, .history, .automation,
+				.general, .servers, .account, .recipes, .textInsertion, .storage, .liveTranscription, .fileTranscription, .history, .insights, .automation,
 				.benchmark, .debug,
 			])
 	}
@@ -23,7 +23,7 @@ struct SettingsPaneTests {
 	@Test func regularUsersOnlySeeTheSupportedPanes() {
 		#expect(
 			SettingsPane.visible(debugModeEnabled: false) == [
-				.general, .servers, .account, .recipes, .textInsertion, .storage, .fileTranscription, .history, .benchmark,
+				.general, .servers, .account, .recipes, .textInsertion, .storage, .fileTranscription, .history, .insights, .benchmark,
 			])
 	}
 

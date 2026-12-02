@@ -1344,6 +1344,8 @@ struct SettingsView: View {
 		case .history:
 			TranscriptionHistoryView()
 				.settingsSwitches()
+		case .insights:
+			InsightsView()
 		case .automation:
 			AutomationSettingsView()
 				.settingsSwitches()
