@@ -272,39 +272,164 @@ struct SettingsView: View {
 		Binding(get: { currentPane }, set: { if let pane = $0 { selectedPane = pane } })
 	}
 
+	// The body is split into stages with opaque result types: as one modifier chain it took too
+	// long for the compiler to type-check on CI.
 	var body: some View {
-		NavigationSplitView {
-			List(selection: sidebarSelection) {
-				ForEach(0..<3) { group in
-					Section {
-						ForEach(visiblePanes.filter { $0.sidebarGroup == group && $0.matches(searchText) })
-						{ pane in
-							Label {
-								Text(pane.title())
-							} icon: {
-								Image(systemName: pane.systemImage)
-									.font(.system(size: 12, weight: .medium))
-									.foregroundStyle(.white)
-									.frame(width: 24, height: 24)
-									.background(pane.iconColor, in: RoundedRectangle(cornerRadius: 6))
+		settingsWithStateAlerts
+			.alert(
+				"Shortcut not available",
+				isPresented: shortcutRejectionPresented,
+				presenting: shortcutRejection
+			) { _ in
+				Button("OK", role: .cancel) {}
+			} message: { message in
+				Text(message)
+			}
+			.alert("Storage Details", isPresented: $showingStorageDetails) {
+				Button("OK") {}
+			} message: {
+				Text(
+					appLibraryManager
+						.getDetailedStorageInfo()
+						.joined(separator: "\n")
+				)
+			}
+			.alert(
+				"Clear All Models",
+				isPresented: $showingClearAllConfirmation
+			) {
+				if confirmationStep == 0 {
+					Button("Cancel", role: .cancel) {
+						confirmationStep = 0
+					}
+					Button("Continue", role: .destructive) {
+						Task {
+							do {
+								try await appLibraryManager.removeAllModels()
+								confirmationStep = 0
+							} catch {
+								errorMessage = String(
+									localized: "Failed to clear models: \(error.localizedDescription)")
+								showingError = true
+								confirmationStep = 0
 							}
-							.tag(pane)
-							.accessibilityIdentifier(pane.accessibilityIdentifier)
 						}
 					}
 				}
+			} message: {
+				if confirmationStep == 0 {
+					Text(
+						"This will permanently delete all downloaded WhisperKit models. You'll need to re-download them if you want to use them again.\n\nStorage to be freed: \(appLibraryManager.totalStorageFormatted)"
+					)
+				} else {
+					Text(
+						"Are you absolutely certain? This action cannot be undone.\n\nAll \(appLibraryManager.modelsCount) models will be permanently deleted."
+					)
+				}
 			}
-			.listStyle(.sidebar)
-			.accessibilityIdentifier("settingsSidebar")
-			.searchable(text: $searchText, placement: .sidebar, prompt: "Search settings")
-			.navigationSplitViewColumnWidth(min: sidebarWidth, ideal: sidebarWidth, max: sidebarWidth + 40)
+			.alert(
+				"Clear Application Logs",
+				isPresented: $showingClearLogsConfirmation
+			) {
+				Button("Cancel", role: .cancel) {}
+				Button("Clear Logs", role: .destructive) {
+					Task {
+						do {
+							try await appLibraryManager.clearLogs()
+							updateLogsSize()
+						} catch {
+							errorMessage = String(
+								localized: "Failed to clear logs: \(error.localizedDescription)")
+							showingError = true
+						}
+					}
+				}
+			} message: {
+				Text(
+					"This will permanently delete all application logs. This action cannot be undone."
+				)
+			}
+	}
+
+	private var shortcutRejectionPresented: Binding<Bool> {
+		Binding(get: { shortcutRejection != nil }, set: { if !$0 { shortcutRejection = nil } })
+	}
+
+	private var settingsWithStateAlerts: some View {
+		settingsWithLifecycle
+			.alert("Error", isPresented: $showingError) {
+				Button("OK") {
+					showingError = false
+					errorMessage = nil
+				}
+			} message: {
+				Text(errorMessage ?? String(localized: "An unknown error occurred"))
+			}
+			.alert(
+				"Update Error",
+				isPresented: $showingUpdaterError,
+				presenting: softwareUpdater.lastUpdaterError
+			) { _ in
+				Button("OK") { softwareUpdater.lastUpdaterError = nil }
+			} message: { error in
+				Text(error)
+			}
+			.onChange(of: softwareUpdater.lastUpdaterError) {
+				showingUpdaterError = softwareUpdater.lastUpdaterError != nil
+			}
+			.alert(
+				liveTranscription.failure?.title ?? "Dictation stopped",
+				isPresented: $showingTranscriptionFailure,
+				presenting: liveTranscription.failure
+			) { _ in
+				Button("OK") { liveTranscription.failure = nil }
+			} message: { failure in
+				Text(failure.message)
+			}
+			.onChange(of: liveTranscription.failure) {
+				showingTranscriptionFailure = liveTranscription.failure != nil
+			}
+	}
+
+	private var settingsWithLifecycle: some View {
+		settingsSplitView
+			.onAppear {
+				loadAvailableModels()
+				checkLaunchAtStartupStatus()
+				updateLogsSize()
+			}
+			.onReceive(
+				NotificationCenter.default
+					.publisher(
+						for: NSNotification.Name("WhisperKitModelStateChanged")
+					)
+			) { _ in
+				// Force UI update when model state changes
+				loadAvailableModels()
+			}
+			.onDisappear {
+				stopRecording()
+				stopRecordingFileShortcut()
+				stopRecordingMouseButton()
+			}
+			.onChange(of: selectedModel) { newModel in
+				// Only auto-switch if auto-download is enabled
+				if autoDownloadModel {
+					Task {
+						await switchToModel(newModel)
+					}
+				}
+			}
+			.onChange(of: launchAtStartup) { newValue in
+				setLaunchAtStartup(newValue)
+			}
+	}
+
+	private var settingsSplitView: some View {
+		NavigationSplitView {
+			settingsSidebar
 		} detail: {
-			SettingsPaneStack(visible: visiblePanes, current: currentPane) { pane in
-				paneContent(pane)
-			}
-			.frame(minWidth: SettingsLayout.minimumDetailWidth, maxWidth: .infinity, maxHeight: .infinity)
-			.background(Color(nsColor: .windowBackgroundColor))
-			.navigationTitle(currentPane.title())
+			settingsDetail
 		}
 		.navigationSplitViewStyle(.balanced)
 		.onChange(of: visiblePanes) { _, panes in
@@ -331,649 +456,49 @@ struct SettingsView: View {
 			minHeight: SettingsLayout.minimumHeight,
 			idealHeight: SettingsLayout.idealHeight
 		)
-		.onAppear {
-			loadAvailableModels()
-			checkLaunchAtStartupStatus()
-			updateLogsSize()
-		}
-		.onReceive(
-			NotificationCenter.default
-				.publisher(
-					for: NSNotification.Name("WhisperKitModelStateChanged")
-				)
-		) { _ in
-			// Force UI update when model state changes
-			loadAvailableModels()
-		}
-		.onDisappear {
-			stopRecording()
-			stopRecordingFileShortcut()
-			stopRecordingMouseButton()
-		}
-		.onChange(of: selectedModel) { newModel in
-			// Only auto-switch if auto-download is enabled
-			if autoDownloadModel {
-				Task {
-					await switchToModel(newModel)
-				}
-			}
-		}
-		.onChange(of: launchAtStartup) { newValue in
-			setLaunchAtStartup(newValue)
-		}
-		.alert("Error", isPresented: $showingError) {
-			Button("OK") {
-				showingError = false
-				errorMessage = nil
-			}
-		} message: {
-			Text(errorMessage ?? String(localized: "An unknown error occurred"))
-		}
-		.alert(
-			"Update Error",
-			isPresented: $showingUpdaterError,
-			presenting: softwareUpdater.lastUpdaterError
-		) { _ in
-			Button("OK") { softwareUpdater.lastUpdaterError = nil }
-		} message: { error in
-			Text(error)
-		}
-		.onChange(of: softwareUpdater.lastUpdaterError) {
-			showingUpdaterError = softwareUpdater.lastUpdaterError != nil
-		}
-		.alert(
-			liveTranscription.failure?.title ?? "Dictation stopped",
-			isPresented: $showingTranscriptionFailure,
-			presenting: liveTranscription.failure
-		) { _ in
-			Button("OK") { liveTranscription.failure = nil }
-		} message: { failure in
-			Text(failure.message)
-		}
-		.onChange(of: liveTranscription.failure) {
-			showingTranscriptionFailure = liveTranscription.failure != nil
-		}
-		.alert(
-			"Shortcut not available",
-			isPresented: Binding(get: { shortcutRejection != nil }, set: { if !$0 { shortcutRejection = nil } }),
-			presenting: shortcutRejection
-		) { _ in
-			Button("OK", role: .cancel) {}
-		} message: { message in
-			Text(message)
-		}
-		.alert("Storage Details", isPresented: $showingStorageDetails) {
-			Button("OK") {}
-		} message: {
-			Text(
-				appLibraryManager
-					.getDetailedStorageInfo()
-					.joined(separator: "\n")
-			)
-		}
-		.alert(
-			"Clear All Models",
-			isPresented: $showingClearAllConfirmation
-		) {
-			if confirmationStep == 0 {
-				Button("Cancel", role: .cancel) {
-					confirmationStep = 0
-				}
-				Button("Continue", role: .destructive) {
-					Task {
-						do {
-							try await appLibraryManager.removeAllModels()
-							confirmationStep = 0
-						} catch {
-							errorMessage = String(
-								localized: "Failed to clear models: \(error.localizedDescription)")
-							showingError = true
-							confirmationStep = 0
+	}
+
+	private var settingsSidebar: some View {
+		List(selection: sidebarSelection) {
+			ForEach(0..<3) { group in
+				Section {
+					ForEach(visiblePanes.filter { $0.sidebarGroup == group && $0.matches(searchText) })
+					{ pane in
+						Label {
+							Text(pane.title())
+						} icon: {
+							Image(systemName: pane.systemImage)
+								.font(.system(size: 12, weight: .medium))
+								.foregroundStyle(.white)
+								.frame(width: 24, height: 24)
+								.background(pane.iconColor, in: RoundedRectangle(cornerRadius: 6))
 						}
+						.tag(pane)
+						.accessibilityIdentifier(pane.accessibilityIdentifier)
 					}
 				}
 			}
-		} message: {
-			if confirmationStep == 0 {
-				Text(
-					"This will permanently delete all downloaded WhisperKit models. You'll need to re-download them if you want to use them again.\n\nStorage to be freed: \(appLibraryManager.totalStorageFormatted)"
-				)
-			} else {
-				Text(
-					"Are you absolutely certain? This action cannot be undone.\n\nAll \(appLibraryManager.modelsCount) models will be permanently deleted."
-				)
-			}
 		}
-		.alert(
-			"Clear Application Logs",
-			isPresented: $showingClearLogsConfirmation
-		) {
-			Button("Cancel", role: .cancel) {}
-			Button("Clear Logs", role: .destructive) {
-				Task {
-					do {
-						try await appLibraryManager.clearLogs()
-						updateLogsSize()
-					} catch {
-						errorMessage = String(
-							localized: "Failed to clear logs: \(error.localizedDescription)")
-						showingError = true
-					}
-				}
-			}
-		} message: {
-			Text(
-				"This will permanently delete all application logs. This action cannot be undone."
-			)
+		.listStyle(.sidebar)
+		.accessibilityIdentifier("settingsSidebar")
+		.searchable(text: $searchText, placement: .sidebar, prompt: "Search settings")
+		.navigationSplitViewColumnWidth(min: sidebarWidth, ideal: sidebarWidth, max: sidebarWidth + 40)
+	}
+
+	private var settingsDetail: some View {
+		SettingsPaneStack(visible: visiblePanes, current: currentPane) { pane in
+			paneContent(pane)
 		}
+		.frame(minWidth: SettingsLayout.minimumDetailWidth, maxWidth: .infinity, maxHeight: .infinity)
+		.background(Color(nsColor: .windowBackgroundColor))
+		.navigationTitle(currentPane.title())
 	}
 
 	@ViewBuilder
 	private func paneContent(_ pane: SettingsPane) -> some View {
 		switch pane {
 		case .general:
-			Form {
-				// MARK: - App Version Section
-				SettingsSection("Application") {
-					HStack {
-						VStack(alignment: .leading, spacing: 2) {
-							Text("Whispera")
-								.font(.headline)
-							HStack(spacing: 4) {
-								Text(AppVersion.current.versionString)
-									.font(.caption)
-									.foregroundColor(.secondary)
-								if let lastCheck = softwareUpdater.lastUpdateCheckDate {
-									Text("• Last checked: \(lastCheck, style: .relative) ago")
-										.font(.caption2)
-										.foregroundColor(.secondary)
-								}
-							}
-						}
-						Spacer()
-						Button("Check for Updates") {
-							softwareUpdater.checkForUpdates()
-						}
-						.buttonStyle(.bordered)
-						.disabled(!softwareUpdater.canCheckForUpdates)
-					}
-
-					SettingRow(
-						"Automatic Updates",
-						description: "Automatically check for updates"
-					) {
-						Toggle("Automatic Updates", isOn: $softwareUpdater.automaticallyChecksForUpdates)
-							.labelsHidden()
-					}
-
-					SettingRow(
-						"Auto-download Updates",
-						description: "Download updates in the background"
-					) {
-						Toggle(
-							"Auto-download Updates", isOn: $softwareUpdater.automaticallyDownloadsUpdates
-						)
-						.labelsHidden()
-					}
-
-					WhatsNewSettingRow()
-				}
-
-				SettingsSection("Shortcuts & Feedback") {
-					SettingRow("Global Shortcut") {
-						Button(action: {
-							if isRecordingShortcut {
-								stopRecording()
-							} else {
-								startRecording()
-							}
-						}) {
-							Text(
-								isRecordingShortcut
-									? String(localized: "Press keys...")
-									: ShortcutDisplay.text(for: globalShortcut)
-							)
-							.font(.system(.body, design: .monospaced))
-							.frame(minWidth: 80)
-						}
-						.buttonStyle(.bordered)
-						.foregroundColor(isRecordingShortcut ? .red : .primary)
-						.help(
-							String(
-								localized:
-									"Press a key combination, or press and release Right ⌘, Right ⌥, Right ⌃, Right ⇧ or Fn on its own to dictate with one key."
-							))
-						Button(
-							isRecordingMouseButton
-								? String(localized: "Click a mouse button…") : String(localized: "Use Mouse Button…")
-						) {
-							if isRecordingMouseButton {
-								stopRecordingMouseButton()
-							} else {
-								startRecordingMouseButton()
-							}
-						}
-						.buttonStyle(.bordered)
-						.foregroundColor(isRecordingMouseButton ? .red : .primary)
-						.help(
-							String(
-								localized:
-									"Click the middle button or a side button (4 to 10) to dictate with it. Left and right click can't be used."
-							))
-					}
-					ModifierOnlyShortcutNotes(shortcut: globalShortcut)
-					MouseButtonShortcutNotes(shortcut: globalShortcut)
-					ActionShortcutsSettingsRows()
-
-					SettingRow(
-						"Scratchpad Shortcut",
-						description: "Shows or hides the Scratchpad for quick voice notes."
-					) {
-						ScratchpadShortcutRecorder()
-					}
-
-					SecureInputSettingsRows()
-
-					SettingRow("Sound Feedback") {
-						Toggle("Sound Feedback", isOn: $soundFeedback)
-							.labelsHidden()
-					}
-
-					if soundFeedback {
-						SettingRow("Start Sound") {
-							Picker("Start Sound", selection: $startSound) {
-								ForEach(getAvailableSounds(), id: \.self) { sound in
-									Text(Self.soundDisplayName(sound)).tag(sound)
-								}
-							}
-							.labelsHidden()
-							.frame(width: 180, alignment: .trailing)
-							.onChange(of: startSound) {
-								previewSound(start: true)
-							}
-						}
-
-						SettingRow("Stop Sound") {
-							Picker("Stop Sound", selection: $stopSound) {
-								ForEach(getAvailableSounds(), id: \.self) { sound in
-									Text(Self.soundDisplayName(sound)).tag(sound)
-								}
-							}
-							.labelsHidden()
-							.frame(width: 180, alignment: .trailing)
-							.onChange(of: stopSound) {
-								previewSound(start: false)
-							}
-						}
-
-						FeedbackSoundSettingsRows()
-					}
-
-					SettingRow(
-						"Haptic Feedback",
-						description: "Trackpad vibration when shortcut is triggered"
-					) {
-						Toggle("Haptic Feedback", isOn: $shortcutHapticFeedback)
-							.labelsHidden()
-					}
-
-					RecordingOverlaySettingRows()
-
-					SettingRow(
-						"Live Transcription Window",
-						description: "Show the live words while dictating in live mode"
-					) {
-						Toggle("Live Transcription Window", isOn: $showLiveTranscriptionWindow)
-							.labelsHidden()
-					}
-
-					SettingRow(
-						"Recording Glow",
-						description: "Glow around the screen edges while recording"
-					) {
-						Toggle("Recording Glow", isOn: $enableRecordingGlow)
-							.labelsHidden()
-					}
-
-					if enableRecordingGlow {
-						SettingRow("Glow Color") {
-							ColorPicker(
-								"Glow Color",
-								selection: Binding(
-									get: {
-										RecordingGlowColor.color(fromHex: recordingGlowColorHex)
-									},
-									set: {
-										recordingGlowColorHex = RecordingGlowColor.hex(from: $0)
-									}
-								),
-								supportsOpacity: false
-							)
-							.labelsHidden()
-						}
-					}
-				}
-
-				RecordingControlSettingsView()
-
-				SettingsSection("Microphone") {
-					SettingRow(
-						"Input Device",
-						description: "Select which microphone to use for recording"
-					) {
-						Picker(
-							"Input Device",
-							selection: Binding(
-								get: { AudioDeviceManager.shared.persistedDeviceUID },
-								set: { newUID in
-									AudioDeviceManager.shared.selectDevice(uid: newUID)
-								}
-							)
-						) {
-							Label("System Default", systemImage: "mic.fill")
-								.tag(AudioDeviceManager.systemDefaultUID)
-
-							ForEach(AudioDeviceManager.shared.availableDevices) { device in
-								Label(device.name, systemImage: device.iconName)
-									.tag(device.uid)
-							}
-						}
-						.labelsHidden()
-						.frame(maxWidth: 200, alignment: .trailing)
-					}
-
-					if AudioDeviceManager.shared.persistedDeviceUID != AudioDeviceManager.systemDefaultUID,
-						AudioDeviceManager.shared.selectedDevice == nil
-					{
-						HStack(spacing: 6) {
-							Image(systemName: "exclamationmark.triangle.fill")
-								.foregroundColor(.orange)
-								.font(.caption)
-							Text(
-								AutoInputSwitchSettings.isEnabled(in: .standard)
-									? LocalizedStringKey(
-										"Selected device is not currently available. Will use an available microphone.")
-									: LocalizedStringKey("Selected device is not currently available. Will use system default."))
-								.font(.caption)
-								.foregroundColor(.orange)
-						}
-						.padding(.top, 4)
-					}
-
-					AudioInputSettingsRows()
-				}
-
-				SettingsSection("Whisper Model") {
-					if whisperKit.isDownloadingModel || whisperKit.isModelLoading {
-						VStack(alignment: .leading, spacing: 8) {
-							HStack(spacing: 8) {
-								ProgressView()
-									.scaleEffect(0.6)
-								Text(getModelStatusText())
-									.font(.caption)
-									.foregroundColor(.secondary)
-								Spacer()
-							}
-
-							if whisperKit.isDownloadingModel {
-								HStack {
-									ProgressView(value: whisperKit.downloadProgress)
-										.frame(height: 4)
-									Text(
-										"\(whisperKit.downloadProgress * 100, specifier: "%.1f")%"
-									)
-									.font(.caption)
-									.foregroundColor(.secondary)
-								}
-							}
-						}
-					} else {
-						SettingRow("Model") {
-							Picker(
-								"Whisper model",
-								selection: Binding(
-									get: { whisperKit.selectedModel ?? selectedModel },
-									set: { newValue in
-										selectedModel = newValue
-										whisperKit.selectedModel = newValue
-									}
-								)
-							) {
-								ForEach(whisperKit.availableModels, id: \.self) { model in
-									Text(WhisperKitTranscriber.getModelDisplayName(for: model))
-										.tag(model)
-								}
-							}
-							.labelsHidden()
-							.frame(width: 200, alignment: .trailing)
-							.accessibilityIdentifier("Whisper model")
-						}
-					}
-
-					HStack {
-						Text("Status:")
-							.font(.caption)
-							.foregroundColor(.secondary)
-						Image(systemName: getModelStatusIcon())
-							.font(.caption)
-							.foregroundColor(getModelStatusColor())
-							.accessibilityHidden(true)
-						Text(getCurrentModelStatusText())
-							.font(.caption)
-							.foregroundColor(.primary)
-							.accessibilityIdentifier("modelStatusText")
-						Spacer()
-						if let diskSize = currentModelDiskSize {
-							Text("Disk: \(diskSize)")
-								.font(.caption)
-								.foregroundColor(.secondary)
-								.accessibilityIdentifier("modelDiskSizeText")
-						}
-						Text("Memory: \(getMemoryUsage()) MB")
-							.font(.caption)
-							.foregroundColor(.secondary)
-					}
-
-					ParakeetSettingsNote(modelID: whisperKit.selectedModel ?? selectedModel)
-
-					Text(
-						"Larger models are more accurate but slower and use more memory. You can change this later in Settings."
-					)
-					.font(.caption)
-					.foregroundColor(.secondary)
-
-					SettingRow("Auto Download") {
-						Toggle("Auto Download", isOn: $autoDownloadModel)
-							.labelsHidden()
-					}
-
-					ModelMemorySettingsView()
-
-					CustomModelsSettingsView(whisperKit: whisperKit)
-				}
-
-				SettingsSection("Transcription") {
-					// The engine picker and every server field moved to the Servers
-					// tab; this line is the trail for anyone who last saw them here.
-					Text(
-						"The speech engine and its servers are set up in the Servers tab."
-					)
-					.font(.caption)
-					.foregroundColor(.secondary)
-
-					SettingRow(
-						"Streaming Transcription",
-						description:
-							"Process audio in real-time (max 30 minutes) instead of saving to file"
-					) {
-						Toggle("Streaming Transcription", isOn: $useStreamingTranscription)
-							.labelsHidden()
-							.accessibilityIdentifier("streamingTranscriptionToggle")
-					}
-
-					SettingRow(
-						"Translation Mode",
-						description: "Translate speech to English instead of transcribing"
-					) {
-						Toggle("Translation Mode", isOn: $enableTranslation)
-							.labelsHidden()
-					}
-
-					if debugModeEnabled {
-						SettingRow(
-							"Live Transcription Mode",
-							description: "Transcribe speech in real-time with automatic text replacement"
-						) {
-							HStack(spacing: 8) {
-								GlassBetaElement(onTap: {
-									showLiveTranscriptionInfo()
-								})
-								Toggle("Live Transcription Mode", isOn: $enableStreaming)
-									.labelsHidden()
-							}
-						}
-					}
-
-					SettingRow(
-						"Auto-detect from Keyboard",
-						description: "Automatically use keyboard input language when recording starts"
-					) {
-						Toggle("Auto-detect from Keyboard", isOn: $autoDetectLanguageFromKeyboard)
-							.labelsHidden()
-					}
-
-					if !autoDetectLanguageFromKeyboard {
-						SettingRow(
-							"Source Language", description: "Language of the audio to transcribe"
-						) {
-							Picker("Language", selection: $selectedLanguage) {
-								Text("Auto-detect").tag(Constants.autoDetectLanguageName)
-								Divider()
-								ForEach(Constants.localizedSortedLanguageNames(), id: \.self) {
-									language in
-									Text(Constants.localizedLanguageName(for: language)).tag(
-										language)
-								}
-							}
-							.labelsHidden()
-							.frame(width: 180, alignment: .trailing)
-						}
-					} else {
-						InfoBox(style: .info) {
-							VStack(alignment: .leading, spacing: 4) {
-								Text(
-									"Language will be detected automatically when you start recording"
-								)
-								.font(.caption)
-								.foregroundColor(.secondary)
-							}
-						}
-					}
-				}
-
-				DictionarySnippetsSettingsSection()
-				TextProcessingSettingsSection()
-
-				ContextAwarenessSettingsSection()
-
-				SettingsSection("Performance") {
-					ComputeUnitSettingsView(whisperKit: whisperKit)
-				}
-
-				SettingsSection("System") {
-					SettingRow("Launch at Login", description: "Start Whispera automatically when you log in")
-					{
-						Toggle("Launch at Login", isOn: $launchAtStartup)
-							.labelsHidden()
-					}
-					LaunchAtLoginApprovalRow(launchAtLogin: launchAtLogin)
-
-					ThemeSettingRow()
-
-					MenuBarIconSettingRow()
-
-					AppLanguageSettingRow()
-
-					SettingRow(
-						"Window Transparency",
-						description: "Adjust transparency level for all windows"
-					) {
-						Picker(
-							"Window Transparency",
-							selection: Binding(
-								get: { materialStyle },
-								set: { newValue in materialStyleRaw = newValue.rawValue }
-							)
-						) {
-							ForEach(MaterialStyle.allCases) { style in
-								Text(style.displayName).tag(style)
-							}
-						}
-						.labelsHidden()
-						.pickerStyle(.menu)
-						.frame(width: 180, alignment: .trailing)
-					}
-
-					HStack {
-						Text("Setup")
-							.font(.body)
-						Spacer()
-						Button("Show Onboarding Again") {
-							showOnboardingAgain()
-						}
-						.buttonStyle(.bordered)
-					}
-
-					if permissionManager.needsPermissions {
-						InfoBox(style: .warning) {
-							VStack(alignment: .leading, spacing: 8) {
-								Text("Required Permissions")
-									.font(.headline)
-
-								Text(permissionManager.missingPermissionsDescription)
-									.font(.subheadline)
-
-								if !permissionManager.microphonePermissionGranted {
-									HStack {
-										Text(
-											"• Microphone access required for voice recording"
-										)
-										.font(.caption)
-										Spacer()
-										Button("Grant Access") {
-											Task { await permissionManager.requestMicrophoneAccess() }
-										}
-										.buttonStyle(.bordered)
-										.controlSize(.small)
-									}
-								}
-
-								if !permissionManager.accessibilityPermissionGranted {
-									HStack {
-										Text(
-											"• Accessibility access required for global shortcuts"
-										)
-										.font(.caption)
-										Spacer()
-										Button("Grant Access") {
-											permissionManager.requestAccessibilityAccess()
-										}
-										.buttonStyle(.bordered)
-										.controlSize(.small)
-									}
-								}
-
-								Button("Open System Settings") {
-									permissionManager.openSystemSettings()
-								}
-								.buttonStyle(.borderedProminent)
-							}
-						}
-					}
-				}
-			}
-			.formStyle(.grouped)
-			.settingsSwitches()
+			generalPane
 		case .servers:
 			ServersSettingsView()
 		case .account:
@@ -984,407 +509,11 @@ struct SettingsView: View {
 			TextInsertionSettingsView()
 				.settingsSwitches()
 		case .storage:
-			Form {
-				// Storage Summary
-				SettingsSection("Storage") {
-					HStack {
-						Text("WhisperKit Models")
-							.font(.body)
-						Spacer()
-						if appLibraryManager.isCalculatingStorage {
-							ProgressView()
-								.scaleEffect(0.7)
-						} else {
-							Button("Refresh") {
-								Task {
-									await appLibraryManager.refreshStorageInfo()
-								}
-							}
-							.buttonStyle(.bordered)
-							.controlSize(.small)
-						}
-					}
-
-					HStack(spacing: 12) {
-						Image(systemName: "internaldrive")
-							.foregroundColor(.blue)
-							.imageScale(.large)
-						VStack(alignment: .leading, spacing: 2) {
-							Text(appLibraryManager.getStorageSummary())
-								.font(.caption)
-								.foregroundColor(.secondary)
-						}
-						Spacer()
-						Button("Show in Finder") {
-							appLibraryManager.openAppLibraryInFinder()
-						}
-						.buttonStyle(.bordered)
-						.controlSize(.small)
-					}
-
-					if appLibraryManager.hasModels {
-						HStack(spacing: 8) {
-							Button("View Details") {
-								showingStorageDetails.toggle()
-							}
-							.buttonStyle(.bordered)
-							.controlSize(.small)
-
-							Button("Clear All Models", role: .destructive) {
-								showingClearAllConfirmation = true
-								confirmationStep = 0
-							}
-							.buttonStyle(.bordered)
-							.controlSize(.small)
-							Spacer()
-						}
-					}
-				}
-
-				SettingsSection("Application Logs") {
-					HStack {
-						Text("Extended Logging")
-							.font(.body)
-						Spacer()
-						Toggle("Extended Logging", isOn: $enableExtendedLogging)
-							.labelsHidden()
-					}
-
-					HStack(spacing: 12) {
-						Image(systemName: "doc.text")
-							.foregroundColor(.purple)
-							.imageScale(.large)
-						VStack(alignment: .leading, spacing: 2) {
-							Text("Debug Logs")
-								.font(.subheadline)
-								.fontWeight(.medium)
-							Text("Size: \(logsSize)")
-								.font(.caption)
-								.foregroundColor(.secondary)
-						}
-						Spacer()
-						Button("Show in Finder") {
-							appLibraryManager.openLogsInFinder()
-						}
-						.buttonStyle(.bordered)
-						.controlSize(.small)
-
-						Button("Clear Logs", role: .destructive) {
-							showingClearLogsConfirmation = true
-						}
-						.buttonStyle(.bordered)
-						.controlSize(.small)
-					}
-
-					if enableExtendedLogging {
-						VStack(alignment: .leading, spacing: 8) {
-							Divider()
-
-							LogLevelSettingRow()
-
-							SettingRow(
-								"Debug Mode",
-								description: "Show the Debug section with a live log viewer (⇧⌘D)"
-							) {
-								Toggle("Debug Mode", isOn: $debugModeEnabled)
-									.labelsHidden()
-							}
-						}
-					}
-				}
-
-			}
-			.formStyle(.grouped)
-			.settingsSwitches()
+			storagePane
 		case .liveTranscription:
-			Form {
-				// Header
-				HStack {
-					Text("Live Transcription Settings")
-						.font(.headline)
-					Spacer()
-					GlassBetaElement()
-				}
-
-				Text("Customize how the live transcription window appears and behaves")
-					.font(.caption)
-					.foregroundColor(.secondary)
-					.frame(maxWidth: .infinity, alignment: .leading)
-
-				// MARK: - Preview Section
-				SettingsSection("Preview") {
-					HStack {
-						Spacer()
-						LiveTranscriptionPreview(
-							maxWords: liveTranscriptionMaxWords,
-							cornerRadius: liveTranscriptionCornerRadius,
-							showEllipsis: liveTranscriptionShowEllipsis
-						)
-						Spacer()
-					}
-					.padding(.vertical, 20)
-					.background(
-						Color.gray.opacity(0.1),
-						in: RoundedRectangle(cornerRadius: 8)
-					)
-				}
-
-				// MARK: - Settings Section
-				SettingsSection("Appearance") {
-					VStack(alignment: .leading, spacing: 8) {
-						HStack {
-							Text("Maximum Words to Display")
-								.font(.body)
-							Spacer()
-							Text("\(liveTranscriptionMaxWords)")
-								.font(.system(.body, design: .monospaced))
-								.foregroundColor(.secondary)
-						}
-
-						HStack {
-							Slider(
-								value: Binding(
-									get: { Double(liveTranscriptionMaxWords) },
-									set: {
-										liveTranscriptionMaxWords = Int($0)
-										NSHapticFeedbackManager.defaultPerformer
-											.perform(
-												.generic, performanceTime: .now)
-									}
-								),
-								in: 1...50,
-								step: 1
-							)
-							TextField(
-								"Custom", value: $liveTranscriptionMaxWords, format: .number
-							)
-							.textFieldStyle(.roundedBorder)
-							.frame(width: 60)
-						}
-
-						Text("Number of words to show in the transcription window (1-200+)")
-							.font(.caption)
-							.foregroundColor(.secondary)
-					}
-
-					Divider()
-
-					VStack(alignment: .leading, spacing: 8) {
-						HStack {
-							Text("Window Corner Radius")
-								.font(.body)
-							Spacer()
-							Text("\(Int(liveTranscriptionCornerRadius))")
-								.font(.system(.body, design: .monospaced))
-								.foregroundColor(.secondary)
-						}
-
-						Slider(value: $liveTranscriptionCornerRadius, in: 0...20, step: 1)
-							.onChange(of: liveTranscriptionCornerRadius) {
-								NSHapticFeedbackManager.defaultPerformer.perform(
-									.generic, performanceTime: .now)
-							}
-
-						Text("Roundness of the window corners")
-							.font(.caption)
-							.foregroundColor(.secondary)
-					}
-
-					Divider()
-
-					VStack(alignment: .leading, spacing: 8) {
-						HStack {
-							Text("Maximum Window Width")
-								.font(.body)
-							Spacer()
-							Text("\(Int(liveTranscriptionMaxWidthPercentage * 100))%")
-								.font(.system(.body, design: .monospaced))
-								.foregroundColor(.secondary)
-						}
-
-						Slider(
-							value: $liveTranscriptionMaxWidthPercentage, in: 0.3...0.8,
-							step: 0.05
-						)
-						.onChange(of: liveTranscriptionMaxWidthPercentage) {
-							NSHapticFeedbackManager.defaultPerformer.perform(
-								.generic, performanceTime: .now)
-						}
-
-						Text("Maximum width as percentage of screen width")
-							.font(.caption)
-							.foregroundColor(.secondary)
-					}
-				}
-
-				SettingsSection("Behavior") {
-					SettingRow(
-						"Show Ellipsis", description: "Display '...' when text is truncated"
-					) {
-						Toggle("Show Ellipsis", isOn: $liveTranscriptionShowEllipsis)
-							.labelsHidden()
-					}
-				}
-
-			}
-			.formStyle(.grouped)
-			.settingsSwitches()
+			liveTranscriptionPane
 		case .fileTranscription:
-			Form {
-				// MARK: - File Selection Section
-				SettingsSection("File Selection") {
-					SettingRow(
-						"Shortcut",
-						description:
-							"Use this shortcut to open a file selection dialog for transcription."
-					) {
-						HStack(spacing: 8) {
-							Text(fileSelectionShortcut)
-								.font(.system(.body, design: .monospaced))
-								.padding(.horizontal, 8)
-								.padding(.vertical, 4)
-								.background(
-									.quaternary,
-									in: RoundedRectangle(cornerRadius: 6)
-								)
-							Button(isRecordingFileShortcut ? "Press keys..." : "Change") {
-								if isRecordingFileShortcut {
-									stopRecordingFileShortcut()
-								} else {
-									startRecordingFileShortcut()
-								}
-							}
-							.buttonStyle(.bordered)
-							.foregroundColor(isRecordingFileShortcut ? .white : .primary)
-							.background(isRecordingFileShortcut ? .blue : Color.clear)
-						}
-					}
-				}
-
-				// MARK: - Transcription Options Section
-				SettingsSection("Transcription Options") {
-					SettingRow("Default mode") {
-						Picker("Default mode", selection: $defaultTranscriptionMode) {
-							Text("Plain Text").tag("plain")
-							Text("With Timestamps").tag("timestamps")
-						}
-						.labelsHidden()
-						.pickerStyle(.menu)
-						.frame(width: 200, alignment: .trailing)
-					}
-
-					SettingRow("Show timestamps") {
-						Toggle("Show timestamps", isOn: $showTimestamps)
-							.labelsHidden()
-					}
-
-					if showTimestamps {
-						SettingRow("Timestamp format") {
-							Picker("Format", selection: $timestampFormat) {
-								Text("MM:SS").tag("MM:SS")
-								Text("HH:MM:SS").tag("HH:MM:SS")
-								Text("Seconds").tag("Seconds")
-							}
-							.labelsHidden()
-							.pickerStyle(.menu)
-							.frame(width: 200, alignment: .trailing)
-						}
-					}
-				}
-
-				// MARK: - Network & YouTube Section
-				SettingsSection("Network & YouTube") {
-					SettingRow("Auto-delete downloaded files") {
-						Toggle("Auto-delete downloaded files", isOn: $autoDeleteDownloadedFiles)
-							.labelsHidden()
-					}
-
-					SettingRow("Save transcription to") {
-						Picker("Output", selection: $transcriptionOutput) {
-							Text("Clipboard only").tag("clipboard")
-							Text("File only").tag("file")
-							Text("Both").tag("both")
-						}
-						.labelsHidden()
-						.pickerStyle(MenuPickerStyle())
-						.frame(width: 200, alignment: .trailing)
-					}
-
-					if transcriptionOutput == "file" || transcriptionOutput == "both" {
-						SettingRow("File location") {
-							HStack(spacing: 8) {
-								Picker("Location", selection: $transcriptionFileLocation) {
-									Text("Desktop").tag("Desktop")
-									Text("Documents").tag("Documents")
-									Text("Downloads").tag("Downloads")
-									Text("Custom...").tag("Custom")
-								}
-								.labelsHidden()
-								.pickerStyle(.menu)
-								.frame(width: 180, alignment: .trailing)
-
-								if transcriptionFileLocation == "Custom" {
-									Button("Choose...") {
-										chooseCustomTranscriptionLocation()
-									}
-									.buttonStyle(.bordered)
-									.controlSize(.small)
-								}
-							}
-						}
-
-						if transcriptionFileLocation == "Custom" {
-							HStack {
-								Text("Current:")
-									.font(.caption)
-									.foregroundColor(.secondary)
-								Text(getCustomTranscriptionPath())
-									.font(.caption)
-									.foregroundColor(.secondary)
-									.lineLimit(1)
-									.truncationMode(.middle)
-								Spacer()
-							}
-						}
-					}
-
-					SettingRow("YouTube audio quality") {
-						Picker("Quality", selection: $youtubeQuality) {
-							Text("Low (128kbps)").tag("low")
-							Text("Medium (256kbps)").tag("medium")
-							Text("High (320kbps)").tag("high")
-						}
-						.labelsHidden()
-						.pickerStyle(.menu)
-						.frame(width: 180, alignment: .trailing)
-					}
-
-					SettingRow("Max file size (MB)") {
-						TextField("Size", value: $maxFileSizeMB, format: .number)
-							.textFieldStyle(.roundedBorder)
-							.frame(width: 80)
-					}
-				}
-
-				// MARK: - Supported Formats Section
-				SettingsSection("Supported Formats") {
-					VStack(alignment: .leading, spacing: 12) {
-						ForEach(SupportedFormat.allCases, id: \.self) { format in
-							VStack(alignment: .leading, spacing: 4) {
-								Text(format.title)
-									.font(.subheadline)
-									.foregroundColor(.secondary)
-								Text(format.formats)
-									.font(.caption)
-									.foregroundColor(.secondary)
-							}
-						}
-					}
-				}
-
-			}
-			.formStyle(.grouped)
-			.settingsSwitches()
+			fileTranscriptionPane
 		case .history:
 			TranscriptionHistoryView()
 				.settingsSwitches()
@@ -1398,6 +527,923 @@ struct SettingsView: View {
 		case .debug:
 			LogViewerView()
 		}
+	}
+
+	@ViewBuilder
+	private var generalPane: some View {
+		Form {
+			// MARK: - App Version Section
+			SettingsSection("Application") {
+				HStack {
+					VStack(alignment: .leading, spacing: 2) {
+						Text("Whispera")
+							.font(.headline)
+						HStack(spacing: 4) {
+							Text(AppVersion.current.versionString)
+								.font(.caption)
+								.foregroundColor(.secondary)
+							if let lastCheck = softwareUpdater.lastUpdateCheckDate {
+								Text("• Last checked: \(lastCheck, style: .relative) ago")
+									.font(.caption2)
+									.foregroundColor(.secondary)
+							}
+						}
+					}
+					Spacer()
+					Button("Check for Updates") {
+						softwareUpdater.checkForUpdates()
+					}
+					.buttonStyle(.bordered)
+					.disabled(!softwareUpdater.canCheckForUpdates)
+				}
+
+				SettingRow(
+					"Automatic Updates",
+					description: "Automatically check for updates"
+				) {
+					Toggle("Automatic Updates", isOn: $softwareUpdater.automaticallyChecksForUpdates)
+						.labelsHidden()
+				}
+
+				SettingRow(
+					"Auto-download Updates",
+					description: "Download updates in the background"
+				) {
+					Toggle(
+						"Auto-download Updates", isOn: $softwareUpdater.automaticallyDownloadsUpdates
+					)
+					.labelsHidden()
+				}
+
+				WhatsNewSettingRow()
+			}
+
+			SettingsSection("Shortcuts & Feedback") {
+				SettingRow("Global Shortcut") {
+					Button(action: {
+						if isRecordingShortcut {
+							stopRecording()
+						} else {
+							startRecording()
+						}
+					}) {
+						Text(
+							isRecordingShortcut
+								? String(localized: "Press keys...")
+								: ShortcutDisplay.text(for: globalShortcut)
+						)
+						.font(.system(.body, design: .monospaced))
+						.frame(minWidth: 80)
+					}
+					.buttonStyle(.bordered)
+					.foregroundColor(isRecordingShortcut ? .red : .primary)
+					.help(
+						String(
+							localized:
+								"Press a key combination, or press and release Right ⌘, Right ⌥, Right ⌃, Right ⇧ or Fn on its own to dictate with one key."
+						))
+					Button(
+						isRecordingMouseButton
+							? String(localized: "Click a mouse button…") : String(localized: "Use Mouse Button…")
+					) {
+						if isRecordingMouseButton {
+							stopRecordingMouseButton()
+						} else {
+							startRecordingMouseButton()
+						}
+					}
+					.buttonStyle(.bordered)
+					.foregroundColor(isRecordingMouseButton ? .red : .primary)
+					.help(
+						String(
+							localized:
+								"Click the middle button or a side button (4 to 10) to dictate with it. Left and right click can't be used."
+						))
+				}
+				ModifierOnlyShortcutNotes(shortcut: globalShortcut)
+				MouseButtonShortcutNotes(shortcut: globalShortcut)
+				ActionShortcutsSettingsRows()
+
+				SettingRow(
+					"Scratchpad Shortcut",
+					description: "Shows or hides the Scratchpad for quick voice notes."
+				) {
+					ScratchpadShortcutRecorder()
+				}
+
+				SecureInputSettingsRows()
+
+				SettingRow("Sound Feedback") {
+					Toggle("Sound Feedback", isOn: $soundFeedback)
+						.labelsHidden()
+				}
+
+				if soundFeedback {
+					SettingRow("Start Sound") {
+						Picker("Start Sound", selection: $startSound) {
+							ForEach(getAvailableSounds(), id: \.self) { sound in
+								Text(Self.soundDisplayName(sound)).tag(sound)
+							}
+						}
+						.labelsHidden()
+						.frame(width: 180, alignment: .trailing)
+						.onChange(of: startSound) {
+							previewSound(start: true)
+						}
+					}
+
+					SettingRow("Stop Sound") {
+						Picker("Stop Sound", selection: $stopSound) {
+							ForEach(getAvailableSounds(), id: \.self) { sound in
+								Text(Self.soundDisplayName(sound)).tag(sound)
+							}
+						}
+						.labelsHidden()
+						.frame(width: 180, alignment: .trailing)
+						.onChange(of: stopSound) {
+							previewSound(start: false)
+						}
+					}
+
+					FeedbackSoundSettingsRows()
+				}
+
+				SettingRow(
+					"Haptic Feedback",
+					description: "Trackpad vibration when shortcut is triggered"
+				) {
+					Toggle("Haptic Feedback", isOn: $shortcutHapticFeedback)
+						.labelsHidden()
+				}
+
+				RecordingOverlaySettingRows()
+
+				SettingRow(
+					"Live Transcription Window",
+					description: "Show the live words while dictating in live mode"
+				) {
+					Toggle("Live Transcription Window", isOn: $showLiveTranscriptionWindow)
+						.labelsHidden()
+				}
+
+				SettingRow(
+					"Recording Glow",
+					description: "Glow around the screen edges while recording"
+				) {
+					Toggle("Recording Glow", isOn: $enableRecordingGlow)
+						.labelsHidden()
+				}
+
+				if enableRecordingGlow {
+					SettingRow("Glow Color") {
+						ColorPicker(
+							"Glow Color",
+							selection: Binding(
+								get: {
+									RecordingGlowColor.color(fromHex: recordingGlowColorHex)
+								},
+								set: {
+									recordingGlowColorHex = RecordingGlowColor.hex(from: $0)
+								}
+							),
+							supportsOpacity: false
+						)
+						.labelsHidden()
+					}
+				}
+			}
+
+			RecordingControlSettingsView()
+
+			SettingsSection("Microphone") {
+				SettingRow(
+					"Input Device",
+					description: "Select which microphone to use for recording"
+				) {
+					Picker(
+						"Input Device",
+						selection: Binding(
+							get: { AudioDeviceManager.shared.persistedDeviceUID },
+							set: { newUID in
+								AudioDeviceManager.shared.selectDevice(uid: newUID)
+							}
+						)
+					) {
+						Label("System Default", systemImage: "mic.fill")
+							.tag(AudioDeviceManager.systemDefaultUID)
+
+						ForEach(AudioDeviceManager.shared.availableDevices) { device in
+							Label(device.name, systemImage: device.iconName)
+								.tag(device.uid)
+						}
+					}
+					.labelsHidden()
+					.frame(maxWidth: 200, alignment: .trailing)
+				}
+
+				if AudioDeviceManager.shared.persistedDeviceUID != AudioDeviceManager.systemDefaultUID,
+					AudioDeviceManager.shared.selectedDevice == nil
+				{
+					HStack(spacing: 6) {
+						Image(systemName: "exclamationmark.triangle.fill")
+							.foregroundColor(.orange)
+							.font(.caption)
+						Text(
+							AutoInputSwitchSettings.isEnabled(in: .standard)
+								? LocalizedStringKey(
+									"Selected device is not currently available. Will use an available microphone.")
+								: LocalizedStringKey("Selected device is not currently available. Will use system default."))
+							.font(.caption)
+							.foregroundColor(.orange)
+					}
+					.padding(.top, 4)
+				}
+
+				AudioInputSettingsRows()
+			}
+
+			SettingsSection("Whisper Model") {
+				if whisperKit.isDownloadingModel || whisperKit.isModelLoading {
+					VStack(alignment: .leading, spacing: 8) {
+						HStack(spacing: 8) {
+							ProgressView()
+								.scaleEffect(0.6)
+							Text(getModelStatusText())
+								.font(.caption)
+								.foregroundColor(.secondary)
+							Spacer()
+						}
+
+						if whisperKit.isDownloadingModel {
+							HStack {
+								ProgressView(value: whisperKit.downloadProgress)
+									.frame(height: 4)
+								Text(
+									"\(whisperKit.downloadProgress * 100, specifier: "%.1f")%"
+								)
+								.font(.caption)
+								.foregroundColor(.secondary)
+							}
+						}
+					}
+				} else {
+					SettingRow("Model") {
+						Picker(
+							"Whisper model",
+							selection: Binding(
+								get: { whisperKit.selectedModel ?? selectedModel },
+								set: { newValue in
+									selectedModel = newValue
+									whisperKit.selectedModel = newValue
+								}
+							)
+						) {
+							ForEach(whisperKit.availableModels, id: \.self) { model in
+								Text(WhisperKitTranscriber.getModelDisplayName(for: model))
+									.tag(model)
+							}
+						}
+						.labelsHidden()
+						.frame(width: 200, alignment: .trailing)
+						.accessibilityIdentifier("Whisper model")
+					}
+				}
+
+				HStack {
+					Text("Status:")
+						.font(.caption)
+						.foregroundColor(.secondary)
+					Image(systemName: getModelStatusIcon())
+						.font(.caption)
+						.foregroundColor(getModelStatusColor())
+						.accessibilityHidden(true)
+					Text(getCurrentModelStatusText())
+						.font(.caption)
+						.foregroundColor(.primary)
+						.accessibilityIdentifier("modelStatusText")
+					Spacer()
+					if let diskSize = currentModelDiskSize {
+						Text("Disk: \(diskSize)")
+							.font(.caption)
+							.foregroundColor(.secondary)
+							.accessibilityIdentifier("modelDiskSizeText")
+					}
+					Text("Memory: \(getMemoryUsage()) MB")
+						.font(.caption)
+						.foregroundColor(.secondary)
+				}
+
+				ParakeetSettingsNote(modelID: whisperKit.selectedModel ?? selectedModel)
+
+				Text(
+					"Larger models are more accurate but slower and use more memory. You can change this later in Settings."
+				)
+				.font(.caption)
+				.foregroundColor(.secondary)
+
+				SettingRow("Auto Download") {
+					Toggle("Auto Download", isOn: $autoDownloadModel)
+						.labelsHidden()
+				}
+
+				ModelMemorySettingsView()
+
+				CustomModelsSettingsView(whisperKit: whisperKit)
+			}
+
+			SettingsSection("Transcription") {
+				// The engine picker and every server field moved to the Servers
+				// tab; this line is the trail for anyone who last saw them here.
+				Text(
+					"The speech engine and its servers are set up in the Servers tab."
+				)
+				.font(.caption)
+				.foregroundColor(.secondary)
+
+				SettingRow(
+					"Streaming Transcription",
+					description:
+						"Process audio in real-time (max 30 minutes) instead of saving to file"
+				) {
+					Toggle("Streaming Transcription", isOn: $useStreamingTranscription)
+						.labelsHidden()
+						.accessibilityIdentifier("streamingTranscriptionToggle")
+				}
+
+				SettingRow(
+					"Translation Mode",
+					description: "Translate speech to English instead of transcribing"
+				) {
+					Toggle("Translation Mode", isOn: $enableTranslation)
+						.labelsHidden()
+				}
+
+				if debugModeEnabled {
+					SettingRow(
+						"Live Transcription Mode",
+						description: "Transcribe speech in real-time with automatic text replacement"
+					) {
+						HStack(spacing: 8) {
+							GlassBetaElement(onTap: {
+								showLiveTranscriptionInfo()
+							})
+							Toggle("Live Transcription Mode", isOn: $enableStreaming)
+								.labelsHidden()
+						}
+					}
+				}
+
+				SettingRow(
+					"Auto-detect from Keyboard",
+					description: "Automatically use keyboard input language when recording starts"
+				) {
+					Toggle("Auto-detect from Keyboard", isOn: $autoDetectLanguageFromKeyboard)
+						.labelsHidden()
+				}
+
+				if !autoDetectLanguageFromKeyboard {
+					SettingRow(
+						"Source Language", description: "Language of the audio to transcribe"
+					) {
+						Picker("Language", selection: $selectedLanguage) {
+							Text("Auto-detect").tag(Constants.autoDetectLanguageName)
+							Divider()
+							ForEach(Constants.localizedSortedLanguageNames(), id: \.self) {
+								language in
+								Text(Constants.localizedLanguageName(for: language)).tag(
+									language)
+							}
+						}
+						.labelsHidden()
+						.frame(width: 180, alignment: .trailing)
+					}
+				} else {
+					InfoBox(style: .info) {
+						VStack(alignment: .leading, spacing: 4) {
+							Text(
+								"Language will be detected automatically when you start recording"
+							)
+							.font(.caption)
+							.foregroundColor(.secondary)
+						}
+					}
+				}
+			}
+
+			DictionarySnippetsSettingsSection()
+			TextProcessingSettingsSection()
+
+			ContextAwarenessSettingsSection()
+
+			SettingsSection("Performance") {
+				ComputeUnitSettingsView(whisperKit: whisperKit)
+			}
+
+			SettingsSection("System") {
+				SettingRow("Launch at Login", description: "Start Whispera automatically when you log in")
+				{
+					Toggle("Launch at Login", isOn: $launchAtStartup)
+						.labelsHidden()
+				}
+				LaunchAtLoginApprovalRow(launchAtLogin: launchAtLogin)
+
+				ThemeSettingRow()
+
+				MenuBarIconSettingRow()
+
+				AppLanguageSettingRow()
+
+				SettingRow(
+					"Window Transparency",
+					description: "Adjust transparency level for all windows"
+				) {
+					Picker(
+						"Window Transparency",
+						selection: Binding(
+							get: { materialStyle },
+							set: { newValue in materialStyleRaw = newValue.rawValue }
+						)
+					) {
+						ForEach(MaterialStyle.allCases) { style in
+							Text(style.displayName).tag(style)
+						}
+					}
+					.labelsHidden()
+					.pickerStyle(.menu)
+					.frame(width: 180, alignment: .trailing)
+				}
+
+				HStack {
+					Text("Setup")
+						.font(.body)
+					Spacer()
+					Button("Show Onboarding Again") {
+						showOnboardingAgain()
+					}
+					.buttonStyle(.bordered)
+				}
+
+				if permissionManager.needsPermissions {
+					InfoBox(style: .warning) {
+						VStack(alignment: .leading, spacing: 8) {
+							Text("Required Permissions")
+								.font(.headline)
+
+							Text(permissionManager.missingPermissionsDescription)
+								.font(.subheadline)
+
+							if !permissionManager.microphonePermissionGranted {
+								HStack {
+									Text(
+										"• Microphone access required for voice recording"
+									)
+									.font(.caption)
+									Spacer()
+									Button("Grant Access") {
+										Task { await permissionManager.requestMicrophoneAccess() }
+									}
+									.buttonStyle(.bordered)
+									.controlSize(.small)
+								}
+							}
+
+							if !permissionManager.accessibilityPermissionGranted {
+								HStack {
+									Text(
+										"• Accessibility access required for global shortcuts"
+									)
+									.font(.caption)
+									Spacer()
+									Button("Grant Access") {
+										permissionManager.requestAccessibilityAccess()
+									}
+									.buttonStyle(.bordered)
+									.controlSize(.small)
+								}
+							}
+
+							Button("Open System Settings") {
+								permissionManager.openSystemSettings()
+							}
+							.buttonStyle(.borderedProminent)
+						}
+					}
+				}
+			}
+		}
+		.formStyle(.grouped)
+		.settingsSwitches()
+	}
+
+	@ViewBuilder
+	private var storagePane: some View {
+		Form {
+			// Storage Summary
+			SettingsSection("Storage") {
+				HStack {
+					Text("WhisperKit Models")
+						.font(.body)
+					Spacer()
+					if appLibraryManager.isCalculatingStorage {
+						ProgressView()
+							.scaleEffect(0.7)
+					} else {
+						Button("Refresh") {
+							Task {
+								await appLibraryManager.refreshStorageInfo()
+							}
+						}
+						.buttonStyle(.bordered)
+						.controlSize(.small)
+					}
+				}
+
+				HStack(spacing: 12) {
+					Image(systemName: "internaldrive")
+						.foregroundColor(.blue)
+						.imageScale(.large)
+					VStack(alignment: .leading, spacing: 2) {
+						Text(appLibraryManager.getStorageSummary())
+							.font(.caption)
+							.foregroundColor(.secondary)
+					}
+					Spacer()
+					Button("Show in Finder") {
+						appLibraryManager.openAppLibraryInFinder()
+					}
+					.buttonStyle(.bordered)
+					.controlSize(.small)
+				}
+
+				if appLibraryManager.hasModels {
+					HStack(spacing: 8) {
+						Button("View Details") {
+							showingStorageDetails.toggle()
+						}
+						.buttonStyle(.bordered)
+						.controlSize(.small)
+
+						Button("Clear All Models", role: .destructive) {
+							showingClearAllConfirmation = true
+							confirmationStep = 0
+						}
+						.buttonStyle(.bordered)
+						.controlSize(.small)
+						Spacer()
+					}
+				}
+			}
+
+			SettingsSection("Application Logs") {
+				HStack {
+					Text("Extended Logging")
+						.font(.body)
+					Spacer()
+					Toggle("Extended Logging", isOn: $enableExtendedLogging)
+						.labelsHidden()
+				}
+
+				HStack(spacing: 12) {
+					Image(systemName: "doc.text")
+						.foregroundColor(.purple)
+						.imageScale(.large)
+					VStack(alignment: .leading, spacing: 2) {
+						Text("Debug Logs")
+							.font(.subheadline)
+							.fontWeight(.medium)
+						Text("Size: \(logsSize)")
+							.font(.caption)
+							.foregroundColor(.secondary)
+					}
+					Spacer()
+					Button("Show in Finder") {
+						appLibraryManager.openLogsInFinder()
+					}
+					.buttonStyle(.bordered)
+					.controlSize(.small)
+
+					Button("Clear Logs", role: .destructive) {
+						showingClearLogsConfirmation = true
+					}
+					.buttonStyle(.bordered)
+					.controlSize(.small)
+				}
+
+				if enableExtendedLogging {
+					VStack(alignment: .leading, spacing: 8) {
+						Divider()
+
+						LogLevelSettingRow()
+
+						SettingRow(
+							"Debug Mode",
+							description: "Show the Debug section with a live log viewer (⇧⌘D)"
+						) {
+							Toggle("Debug Mode", isOn: $debugModeEnabled)
+								.labelsHidden()
+						}
+					}
+				}
+			}
+
+		}
+		.formStyle(.grouped)
+		.settingsSwitches()
+	}
+
+	@ViewBuilder
+	private var liveTranscriptionPane: some View {
+		Form {
+			// Header
+			HStack {
+				Text("Live Transcription Settings")
+					.font(.headline)
+				Spacer()
+				GlassBetaElement()
+			}
+
+			Text("Customize how the live transcription window appears and behaves")
+				.font(.caption)
+				.foregroundColor(.secondary)
+				.frame(maxWidth: .infinity, alignment: .leading)
+
+			// MARK: - Preview Section
+			SettingsSection("Preview") {
+				HStack {
+					Spacer()
+					LiveTranscriptionPreview(
+						maxWords: liveTranscriptionMaxWords,
+						cornerRadius: liveTranscriptionCornerRadius,
+						showEllipsis: liveTranscriptionShowEllipsis
+					)
+					Spacer()
+				}
+				.padding(.vertical, 20)
+				.background(
+					Color.gray.opacity(0.1),
+					in: RoundedRectangle(cornerRadius: 8)
+				)
+			}
+
+			// MARK: - Settings Section
+			SettingsSection("Appearance") {
+				VStack(alignment: .leading, spacing: 8) {
+					HStack {
+						Text("Maximum Words to Display")
+							.font(.body)
+						Spacer()
+						Text("\(liveTranscriptionMaxWords)")
+							.font(.system(.body, design: .monospaced))
+							.foregroundColor(.secondary)
+					}
+
+					HStack {
+						Slider(
+							value: Binding(
+								get: { Double(liveTranscriptionMaxWords) },
+								set: {
+									liveTranscriptionMaxWords = Int($0)
+									NSHapticFeedbackManager.defaultPerformer
+										.perform(
+											.generic, performanceTime: .now)
+								}
+							),
+							in: 1...50,
+							step: 1
+						)
+						TextField(
+							"Custom", value: $liveTranscriptionMaxWords, format: .number
+						)
+						.textFieldStyle(.roundedBorder)
+						.frame(width: 60)
+					}
+
+					Text("Number of words to show in the transcription window (1-200+)")
+						.font(.caption)
+						.foregroundColor(.secondary)
+				}
+
+				Divider()
+
+				VStack(alignment: .leading, spacing: 8) {
+					HStack {
+						Text("Window Corner Radius")
+							.font(.body)
+						Spacer()
+						Text("\(Int(liveTranscriptionCornerRadius))")
+							.font(.system(.body, design: .monospaced))
+							.foregroundColor(.secondary)
+					}
+
+					Slider(value: $liveTranscriptionCornerRadius, in: 0...20, step: 1)
+						.onChange(of: liveTranscriptionCornerRadius) {
+							NSHapticFeedbackManager.defaultPerformer.perform(
+								.generic, performanceTime: .now)
+						}
+
+					Text("Roundness of the window corners")
+						.font(.caption)
+						.foregroundColor(.secondary)
+				}
+
+				Divider()
+
+				VStack(alignment: .leading, spacing: 8) {
+					HStack {
+						Text("Maximum Window Width")
+							.font(.body)
+						Spacer()
+						Text("\(Int(liveTranscriptionMaxWidthPercentage * 100))%")
+							.font(.system(.body, design: .monospaced))
+							.foregroundColor(.secondary)
+					}
+
+					Slider(
+						value: $liveTranscriptionMaxWidthPercentage, in: 0.3...0.8,
+						step: 0.05
+					)
+					.onChange(of: liveTranscriptionMaxWidthPercentage) {
+						NSHapticFeedbackManager.defaultPerformer.perform(
+							.generic, performanceTime: .now)
+					}
+
+					Text("Maximum width as percentage of screen width")
+						.font(.caption)
+						.foregroundColor(.secondary)
+				}
+			}
+
+			SettingsSection("Behavior") {
+				SettingRow(
+					"Show Ellipsis", description: "Display '...' when text is truncated"
+				) {
+					Toggle("Show Ellipsis", isOn: $liveTranscriptionShowEllipsis)
+						.labelsHidden()
+				}
+			}
+
+		}
+		.formStyle(.grouped)
+		.settingsSwitches()
+	}
+
+	@ViewBuilder
+	private var fileTranscriptionPane: some View {
+		Form {
+			// MARK: - File Selection Section
+			SettingsSection("File Selection") {
+				SettingRow(
+					"Shortcut",
+					description:
+						"Use this shortcut to open a file selection dialog for transcription."
+				) {
+					HStack(spacing: 8) {
+						Text(fileSelectionShortcut)
+							.font(.system(.body, design: .monospaced))
+							.padding(.horizontal, 8)
+							.padding(.vertical, 4)
+							.background(
+								.quaternary,
+								in: RoundedRectangle(cornerRadius: 6)
+							)
+						Button(isRecordingFileShortcut ? "Press keys..." : "Change") {
+							if isRecordingFileShortcut {
+								stopRecordingFileShortcut()
+							} else {
+								startRecordingFileShortcut()
+							}
+						}
+						.buttonStyle(.bordered)
+						.foregroundColor(isRecordingFileShortcut ? .white : .primary)
+						.background(isRecordingFileShortcut ? .blue : Color.clear)
+					}
+				}
+			}
+
+			// MARK: - Transcription Options Section
+			SettingsSection("Transcription Options") {
+				SettingRow("Default mode") {
+					Picker("Default mode", selection: $defaultTranscriptionMode) {
+						Text("Plain Text").tag("plain")
+						Text("With Timestamps").tag("timestamps")
+					}
+					.labelsHidden()
+					.pickerStyle(.menu)
+					.frame(width: 200, alignment: .trailing)
+				}
+
+				SettingRow("Show timestamps") {
+					Toggle("Show timestamps", isOn: $showTimestamps)
+						.labelsHidden()
+				}
+
+				if showTimestamps {
+					SettingRow("Timestamp format") {
+						Picker("Format", selection: $timestampFormat) {
+							Text("MM:SS").tag("MM:SS")
+							Text("HH:MM:SS").tag("HH:MM:SS")
+							Text("Seconds").tag("Seconds")
+						}
+						.labelsHidden()
+						.pickerStyle(.menu)
+						.frame(width: 200, alignment: .trailing)
+					}
+				}
+			}
+
+			// MARK: - Network & YouTube Section
+			SettingsSection("Network & YouTube") {
+				SettingRow("Auto-delete downloaded files") {
+					Toggle("Auto-delete downloaded files", isOn: $autoDeleteDownloadedFiles)
+						.labelsHidden()
+				}
+
+				SettingRow("Save transcription to") {
+					Picker("Output", selection: $transcriptionOutput) {
+						Text("Clipboard only").tag("clipboard")
+						Text("File only").tag("file")
+						Text("Both").tag("both")
+					}
+					.labelsHidden()
+					.pickerStyle(MenuPickerStyle())
+					.frame(width: 200, alignment: .trailing)
+				}
+
+				if transcriptionOutput == "file" || transcriptionOutput == "both" {
+					SettingRow("File location") {
+						HStack(spacing: 8) {
+							Picker("Location", selection: $transcriptionFileLocation) {
+								Text("Desktop").tag("Desktop")
+								Text("Documents").tag("Documents")
+								Text("Downloads").tag("Downloads")
+								Text("Custom...").tag("Custom")
+							}
+							.labelsHidden()
+							.pickerStyle(.menu)
+							.frame(width: 180, alignment: .trailing)
+
+							if transcriptionFileLocation == "Custom" {
+								Button("Choose...") {
+									chooseCustomTranscriptionLocation()
+								}
+								.buttonStyle(.bordered)
+								.controlSize(.small)
+							}
+						}
+					}
+
+					if transcriptionFileLocation == "Custom" {
+						HStack {
+							Text("Current:")
+								.font(.caption)
+								.foregroundColor(.secondary)
+							Text(getCustomTranscriptionPath())
+								.font(.caption)
+								.foregroundColor(.secondary)
+								.lineLimit(1)
+								.truncationMode(.middle)
+							Spacer()
+						}
+					}
+				}
+
+				SettingRow("YouTube audio quality") {
+					Picker("Quality", selection: $youtubeQuality) {
+						Text("Low (128kbps)").tag("low")
+						Text("Medium (256kbps)").tag("medium")
+						Text("High (320kbps)").tag("high")
+					}
+					.labelsHidden()
+					.pickerStyle(.menu)
+					.frame(width: 180, alignment: .trailing)
+				}
+
+				SettingRow("Max file size (MB)") {
+					TextField("Size", value: $maxFileSizeMB, format: .number)
+						.textFieldStyle(.roundedBorder)
+						.frame(width: 80)
+				}
+			}
+
+			// MARK: - Supported Formats Section
+			SettingsSection("Supported Formats") {
+				VStack(alignment: .leading, spacing: 12) {
+					ForEach(SupportedFormat.allCases, id: \.self) { format in
+						VStack(alignment: .leading, spacing: 4) {
+							Text(format.title)
+								.font(.subheadline)
+								.foregroundColor(.secondary)
+							Text(format.formats)
+								.font(.caption)
+								.foregroundColor(.secondary)
+						}
+					}
+				}
+			}
+
+		}
+		.formStyle(.grouped)
+		.settingsSwitches()
 	}
 
 	/// Another surface (the pill's "Add your own…") asked Settings to open on a pane.
