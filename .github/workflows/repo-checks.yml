@@ -13,7 +13,8 @@ permissions:
   contents: read
 
 jobs:
-  # Same pattern as .githooks/commit-msg: no AI attribution in commit messages or the pull request
+  # Same pattern as .githooks/commit-msg: no AI attribution (Co-Authored-By Claude, Generated with Claude Code,
+  # claude.ai/code, Claude-Session, Anthropic) in commit messages or the pull request
   attribution:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -22,6 +23,9 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
+
+      - name: Self-test the attribution check
+        run: scripts/test-commit-msg.sh
 
       - name: Check commit messages, title and body
         env:

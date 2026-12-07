@@ -6,7 +6,11 @@
 #
 # Usage: .githooks/commit-msg <message-file>
 
-PATTERN='claude|anthropic|co-authored-by:.*noreply@anthropic'
+# Blocks only AI attribution (Co-Authored-By naming Claude or an @anthropic.com address,
+# "Generated with Claude Code", claude.ai/code links, Claude-Session lines, the word Anthropic).
+# Plain mentions of Claude (CLAUDE.md, .claude/, Claude Code features) are allowed.
+# Self-test: scripts/test-commit-msg.sh
+PATTERN='co-authored-by:.*(claude|@anthropic\.com)|generated with \[?claude code|claude\.ai/code|^[[:space:]]*claude-session:|(^|[^[:alnum:]_])anthropic([^[:alnum:]_]|$)'
 
 msg_file="$1"
 if [ -z "$msg_file" ] || [ ! -f "$msg_file" ]; then
