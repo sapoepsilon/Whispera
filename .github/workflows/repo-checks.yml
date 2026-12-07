@@ -1,0 +1,79 @@
+name: Repo Checks
+
+on:
+  pull_request:
+    branches: [main, develop]
+    types: [opened, edited, synchronize, reopened]
+  push:
+    branches: [main, develop]
+  workflow_dispatch:
+
+# Read-only token. Third-party actions are pinned to full commit SHAs; the comment names the release.
+permissions:
+  contents: read
+
+jobs:
+  # Same pattern as .githooks/commit-msg: no AI attribution in commit messages or the pull request
+  attribution:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+
+      - name: Check commit messages, title and body
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          status=0
+          msg="$RUNNER_TEMP/message.txt"
+          for sha in $(git rev-list "$BASE_SHA..$HEAD_SHA"); do
+            git log -1 --format=%B "$sha" > "$msg"
+            if ! .githooks/commit-msg "$msg"; then
+              echo "::error::Commit $sha has AI attribution in its message"
+              status=1
+            fi
+          done
+          printf '%s\n\n%s\n' "$PR_TITLE" "$PR_BODY" > "$msg"
+          if ! .githooks/commit-msg "$msg"; then
+            echo "::error::The pull request title or body has AI attribution"
+            status=1
+          fi
+          exit $status
+
+  secrets-doc:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Compare workflow secrets with docs/CICD_SETUP.md
+        run: scripts/check-cicd-secrets.sh
+
+  # Report-only: the rules in .swiftlint.yml are warnings until the existing hits are cleaned up
+  swiftlint:
+    runs-on: macos-15
+    timeout-minutes: 10
+    env:
+      SWIFTLINT_VERSION: "0.65.1"
+      SWIFTLINT_SHA256: "c1e429b0599cf1b516f369a2d9ec04eaf0e436f3c12b637df8851fa52ff694d0"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Install SwiftLint
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/swiftlint.zip" \
+            "https://github.com/realm/SwiftLint/releases/download/${SWIFTLINT_VERSION}/portable_swiftlint.zip"
+          echo "${SWIFTLINT_SHA256}  $RUNNER_TEMP/swiftlint.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/swiftlint.zip" -d "$RUNNER_TEMP/swiftlint"
+
+      - name: Lint
+        run: |
+          "$RUNNER_TEMP/swiftlint/swiftlint" version
+          "$RUNNER_TEMP/swiftlint/swiftlint" lint --quiet --reporter github-actions-logging

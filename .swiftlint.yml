@@ -1,0 +1,24 @@
+# Only the logging rules below run; swift-format (.swift-format) owns formatting.
+# Report-only for now: both rules are warnings because existing code still has hits.
+# Raise severity to error once the hits are gone.
+only_rules:
+  - custom_rules
+
+excluded:
+  - Packages
+  - build
+  - DerivedData
+
+custom_rules:
+  no_print:
+    name: "No print()"
+    regex: '(?<![\w.])print\('
+    excluded: '(^|/)Logger/'
+    message: "Use AppLogger.shared.<category> instead of print()."
+    severity: warning
+  no_os_log:
+    name: "No os_log / OSLog outside Logger/"
+    regex: '\b(os_log|OSLog)\b|\bimport\s+os(\.log)?\b'
+    excluded: '(^|/)Logger/'
+    message: "Use AppLogger.shared.<category> (Logger/) instead of os_log/OSLog."
+    severity: warning

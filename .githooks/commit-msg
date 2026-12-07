@@ -1,0 +1,26 @@
+#!/bin/bash
+# Rejects commit messages that credit an AI vendor or tool (repo rule: no AI attribution in
+# commits or pull requests). Enable with: git config core.hooksPath .githooks
+# CI (.github/workflows/repo-checks.yml) runs this same script on every pull request's
+# commit messages, title and body, so keep the pattern here only.
+#
+# Usage: .githooks/commit-msg <message-file>
+
+PATTERN='claude|anthropic|co-authored-by:.*noreply@anthropic'
+
+msg_file="$1"
+if [ -z "$msg_file" ] || [ ! -f "$msg_file" ]; then
+    echo "commit-msg: message file missing" >&2
+    exit 1
+fi
+
+# Drop the verbose diff below git's scissors line and the commented template lines
+body=$(sed '/^# -\{24\} >8 -\{24\}$/,$d' "$msg_file" | git stripspace --strip-comments)
+
+hits=$(printf '%s\n' "$body" | grep -inE "$PATTERN")
+if [ -n "$hits" ]; then
+    echo "commit-msg: AI attribution is not allowed in this repository. Offending lines:" >&2
+    printf '%s\n' "$hits" >&2
+    exit 1
+fi
+exit 0
