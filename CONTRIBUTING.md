@@ -27,6 +27,8 @@ Open a [GitHub issue](https://github.com/sapoepsilon/Whispera/issues) with:
 - Use `AppLogger.shared.<category>` for logging instead of `print()` or `os.log`.
 - Only add code comments to explain *why*, not *what*.
 - Use commitlint-style commit messages (e.g., `feat:`, `fix:`, `docs:`).
+- Run `git config core.hooksPath .githooks` once: `commit-msg` rejects AI attribution in commit messages (CI checks pull requests the same way) and `pre-push` runs `LargeModelTranscriptionTests`.
+- `.swiftlint.yml` holds the logging rules; CI reports them (`swiftlint lint`).
 
 ## Project Structure
 
