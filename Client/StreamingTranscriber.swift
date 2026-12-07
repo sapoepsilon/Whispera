@@ -214,12 +214,23 @@ final class StreamingTranscriber: SpeechTranscribing {
 	// MARK: - One-shot
 
 	func transcribe(fileAt url: URL, options: TranscriptionOptions) async throws -> String {
+		if let text = try await directBatchTranscription(
+			of: { try AudioPayload.file(at: url) }, options: options)
+		{
+			return text
+		}
 		let source = try AudioFileSource(url: url)
 		return try await runOneShot(audio: source, options: options)
 	}
 
 	func transcribe(samples: [Float], options: TranscriptionOptions) async throws -> String {
 		guard !samples.isEmpty else { return "No audio data provided" }
+
+		if let text = try await directBatchTranscription(
+			of: { AudioPayload.wav(samples: samples) }, options: options)
+		{
+			return text
+		}
 
 		// Declare the capture format and let the package resample; it owns the
 		// conversion to whatever the engine wants.
@@ -232,6 +243,58 @@ final class StreamingTranscriber: SpeechTranscribing {
 
 		return try await runOneShot(audio: source, options: options)
 	}
+
+	/// A finished recording sent to a directly addressed engine goes to its
+	/// OpenAI-compatible batch endpoint, not through the realtime socket.
+	///
+	/// The socket is built for audio arriving at the pace it was spoken. A
+	/// recording handed to it all at once lands on the engine's server VAD as a
+	/// burst, and speaches answers a burst by re-closing turns it already closed,
+	/// abandoning items and committing fragments: a 75 s dictation came back as
+	/// 227 characters, with sentences missing and two fragments doubled, where
+	/// `/audio/transcriptions` on the same engine and model returned all 992 in
+	/// under a second. The batch endpoint decodes the whole recording at once,
+	/// which is also what the Whisper model is best at.
+	///
+	/// Returns nil to fall back to the socket: in backend mode (the batch route
+	/// is not the engine's to offer), with no model configured, or when the
+	/// engine answers that it has no batch endpoint at all.
+	private func directBatchTranscription(
+		of payload: () throws -> AudioPayload, options: TranscriptionOptions
+	) async throws -> String? {
+		guard isDirect(), let baseURL = baseURLProvider() else { return nil }
+		let model = directModel()
+		guard !model.isEmpty else { return nil }
+
+		let client = WhisperaOpenAI.OpenAICompatibleClient(
+			baseURL: baseURL,
+			apiKeyProvider: TranscriptionServerProbe.speechKeyProvider(for: baseURL),
+			session: urlSession,
+			configuration: OpenAIClientConfiguration(timeout: Self.batchTimeout),
+			logger: .whispera)
+		let request = TranscriptionRequest(model: model, audio: try payload(), language: options.language)
+		LocalNetworkPrimer.shared.prime(for: baseURL)
+		AppLogger.shared.transcriber.info(
+			"Uploading the recording to \(baseURL.absoluteString)/audio/\(options.mode == .translate ? "translations" : "transcriptions") (\(model))")
+		do {
+			let transcription =
+				options.mode == .translate
+				? try await client.translate(request) : try await client.transcribe(request)
+			let trimmed = transcription.text.trimmingCharacters(in: .whitespacesAndNewlines)
+			return trimmed.isEmpty ? "No speech detected" : trimmed
+		} catch OpenAIError.http(let status, _) where Self.batchUnavailableStatuses.contains(status) {
+			AppLogger.shared.transcriber.info(
+				"The engine has no batch endpoint (HTTP \(status)); transcribing through the realtime socket")
+			return nil
+		}
+	}
+
+	/// Statuses that mean "this engine has no batch endpoint", as opposed to a
+	/// batch request that failed.
+	static let batchUnavailableStatuses: Set<Int> = [404, 405, 501]
+
+	/// A whole recording decodes in one request; long ones take a while.
+	private static let batchTimeout: TimeInterval = 300
 
 	private func runOneShot(audio: DictationAudioSource, options: TranscriptionOptions) async throws
 		-> String

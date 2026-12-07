@@ -391,9 +391,10 @@ public actor DictationSession {
 			engineFormat.byteCount(forSeconds: configuration.chunkDuration))
 		var outbound = Data()
 
-		// Only a live source is paced, and only when the host asked for it. See
-		// `DictationConfiguration.maxAudioAheadOfRealtime` for why a file is not.
+		// A live source is held to the clock, a finite one to a multiple of it. See
+		// `DictationConfiguration.maxAudioAheadOfRealtime` and `maxFiniteSourceRate`.
 		let allowance = audio.isLive ? configuration.maxAudioAheadOfRealtime : nil
+		let finiteRate = audio.isLive ? nil : configuration.maxFiniteSourceRate
 		// Set on the *first* frame, not here. `DictationAudioPacing.delay` is
 		// documented as taking "wall clock since the first frame", and starting
 		// the clock at subscription instead charged the pacer for everything
@@ -442,6 +443,14 @@ public actor DictationSession {
 						elapsed: Date().timeIntervalSince(startedAt),
 						allowance: allowance,
 						chunkDuration: configuration.chunkDuration)
+					if wait > 0 {
+						try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+					}
+				} else if let finiteRate, let startedAt {
+					let wait = DictationAudioPacing.delay(
+						audioSent: secondsSent,
+						elapsed: Date().timeIntervalSince(startedAt),
+						maxRate: finiteRate)
 					if wait > 0 {
 						try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
 					}

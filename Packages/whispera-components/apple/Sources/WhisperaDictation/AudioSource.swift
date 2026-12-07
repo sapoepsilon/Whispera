@@ -41,8 +41,8 @@ public protocol DictationAudioSource: Sendable {
 	/// so a backlog is always the symptom of something having stalled — and
 	/// draining that backlog at socket speed is what melts a server-side VAD (see
 	/// `DictationConfiguration.maxAudioAheadOfRealtime`). A file is the opposite
-	/// case: going faster than real time is the entire point of uploading one, and
-	/// pacing it would be a bug. Defaulted to `false` so a host writing its own
+	/// case: it is meant to go faster than real time, though only up to
+	/// `DictationConfiguration.maxFiniteSourceRate`. Defaulted to `false` so a host writing its own
 	/// source opts in deliberately, the same way `canRestart` does.
 	var isLive: Bool { get }
 }
@@ -81,6 +81,20 @@ public enum DictationAudioPacing {
 	/// errors, an empty transcript. Four clears a ten-second backlog in a few
 	/// seconds while the frames still arrive spread out, which the VAD tolerates.
 	public static let catchUpRate: Double = 4
+
+	/// How long a finite source's sender should wait so it runs at most `maxRate`
+	/// times faster than real time.
+	///
+	/// - Parameters:
+	///   - audioSent: seconds of audio handed to the socket so far.
+	///   - elapsed: seconds of wall clock since the first frame.
+	///   - maxRate: the ceiling, as a multiple of real time.
+	/// - Returns: seconds to wait before sending the next frame; zero once the
+	///   sender is at or below the ceiling, and zero for a non-positive rate.
+	public static func delay(audioSent: Double, elapsed: Double, maxRate: Double) -> Double {
+		guard maxRate > 0 else { return 0 }
+		return max(0, audioSent / maxRate - elapsed)
+	}
 
 	/// The same pacing, plus the catch-up half of it.
 	///
@@ -133,7 +147,8 @@ public struct AudioFileSource: DictationAudioSource {
 
 	/// How fast to hand the file over.
 	public enum Pacing: Sendable, Equatable {
-		/// As fast as the socket accepts it. Correct for a file, and what the
+		/// As fast as the source can read; the session still caps a finite
+		/// source at `DictationConfiguration.maxFiniteSourceRate`. What the
 		/// backend's own e2e test does.
 		case immediate
 		/// At the rate the audio would actually play, for demonstrating what live

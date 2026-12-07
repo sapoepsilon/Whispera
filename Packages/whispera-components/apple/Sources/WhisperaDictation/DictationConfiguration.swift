@@ -120,9 +120,9 @@ public struct DictationConfiguration: Sendable {
 	/// How many seconds of audio the sender may run ahead of the wall clock
 	/// before it waits, or `nil` to send as fast as the socket accepts.
 	///
-	/// Only consulted for a live source (`DictationAudioSource.isLive`) — a file
-	/// being uploaded is *meant* to go as fast as it can, and pacing that would
-	/// turn a five-second fixture into a five-second wait. For a microphone the
+	/// Only consulted for a live source (`DictationAudioSource.isLive`); a finite
+	/// one is capped by `maxFiniteSourceRate` instead, so a five-second fixture
+	/// does not become a five-second wait. For a microphone the
 	/// audio is produced in real time anyway, so this costs nothing until
 	/// something stalls: a wedged main thread or a network hiccup leaves a
 	/// backlog, and draining it unpaced is what puts speaches' always-on VAD into
@@ -130,6 +130,17 @@ public struct DictationConfiguration: Sendable {
 	/// frames, 17 `already exists` errors and a fatal Internal Server Error with
 	/// an empty transcript. See WHI-70.
 	public var maxAudioAheadOfRealtime: Double?
+	/// How many times faster than real time a finite source (a file, a finished
+	/// recording — anything not `isLive`) may be sent, or `nil` for as fast as
+	/// the socket accepts it.
+	///
+	/// A realtime socket's server VAD cannot take a whole recording at once:
+	/// replaying a 75 s dictation unpaced against speaches returned 227 of its
+	/// ~1000 characters, with sentences missing and fragments doubled — the same
+	/// failure regime WHI-70 measured for a live backlog. At four times real time
+	/// the same recording came back whole. Defaulted to
+	/// `DictationAudioPacing.catchUpRate`, the rate WHI-70 showed the VAD tolerates.
+	public var maxFiniteSourceRate: Double?
 
 	public init(
 		endpoint: URL,
@@ -145,7 +156,8 @@ public struct DictationConfiguration: Sendable {
 		reconnectBackoff: Double = 0.4,
 		retainAudio: Bool = false,
 		audioFormat: DictationAudioFormat = .engine,
-		maxAudioAheadOfRealtime: Double? = 1.0
+		maxAudioAheadOfRealtime: Double? = 1.0,
+		maxFiniteSourceRate: Double? = DictationAudioPacing.catchUpRate
 	) {
 		self.endpoint = endpoint
 		self.model = model
@@ -161,6 +173,7 @@ public struct DictationConfiguration: Sendable {
 		self.retainAudio = retainAudio
 		self.audioFormat = audioFormat
 		self.maxAudioAheadOfRealtime = maxAudioAheadOfRealtime
+		self.maxFiniteSourceRate = maxFiniteSourceRate
 	}
 
 	/// Through the Whispera backend, which is the shipping path: it holds the
